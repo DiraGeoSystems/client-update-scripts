@@ -8,9 +8,10 @@
         $env:SMTP2GO_ADMIN_KEY = '<from the password manager>'
         powershell -ExecutionPolicy Bypass -File .\windows\Install-Client.ps1
     The admin key is used only to create this client's own key (inv-<hostname>, /email/send only). It is never stored.
+    Colleagues instead get a key made in advance (New-ColleagueInstructions.ps1) and pass it with -ClientKey.
     Safe to re-run: an existing client key is kept.
 #>
-param([switch]$Uninstall)
+param([switch]$Uninstall, [string]$ClientKey)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 $dir = $DiraConfig.InstallDir
@@ -77,9 +78,15 @@ if (-not (Test-Path "$env:ProgramFiles\WindowsPowerShell\Modules\Microsoft.WinGe
     if ($LASTEXITCODE) { throw 'Save-PSResource Microsoft.WinGet.Client failed' }
 }
 
-if (-not (Test-Path "$dir\smtp2go.key") -and -not $env:SMTP2GO_ADMIN_KEY) {
-    Write-Warning 'No $env:SMTP2GO_ADMIN_KEY: installing without a mail key, reports will not be sent. Re-run with the key to add it.'
-} elseif (-not (Test-Path "$dir\smtp2go.key")) {
+if (Test-Path "$dir\smtp2go.key") {
+    # keep the existing key
+} elseif ($ClientKey) {
+    if ($ClientKey -notmatch '^api-[0-9A-Fa-f]{32}$') { throw "-ClientKey doesn't look like an SMTP2GO key (api-...)." }
+    Set-Content "$dir\smtp2go.key" $ClientKey -NoNewline
+    'stored the given client key'
+} elseif (-not $env:SMTP2GO_ADMIN_KEY) {
+    Write-Warning 'No -ClientKey or $env:SMTP2GO_ADMIN_KEY: installing without a mail key, reports will not be sent. Re-run with a key to add it.'
+} else {
     $r = Invoke-Smtp2go 'api_keys/add' @{ description = "inv-$env:COMPUTERNAME"; endpoints = @('/email/send') }
     $key = @($r.data)[0].api_key
     if (-not $key) { throw "SMTP2GO did not return a key: $($r | ConvertTo-Json -Depth 4)" }
@@ -126,8 +133,8 @@ Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.Machin
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBA7vTpRmrVgMHU
-# 4pGB+98KxNEmNRrJF1+2KUNlZxVxkaCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCC+z37Lk988Wpi1
+# jlvVPLkpgGLy5Txalo4iF7DA3/I4W6CCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -153,14 +160,14 @@ Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.Machin
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCC/a3/lQU6l
-# py/0vg7Q9idgArkN70sEKCN/IUdmV6DXEDANBgkqhkiG9w0BAQEFAASCAYCKh41a
-# GeVoC+ZkkUnb4Z/eMv6kcRzLO/4WWlcB7kzoQRqNiUGjyXZ4t/dvz/cVSB5FeUsg
-# PF9dNZSiOTP732EHQdDg23F09KoPeiw2qErecInWcdwIVYaLFijTEenuFsMH5Yuv
-# +6JCZ4Ccr/GmHkMpM+P/jgqaVpAJ4+Uq29+bKuFtGfFZXKMaRZE5TK//quQKfgw0
-# qjQYKAcPRWvLKfWLgpVm+VSbFzsxpfj7Nx4Uj/8CZmfH8TSsU+EM/2FCJyPHH/9X
-# AoqRCsQV9FiCFWq/A1L0ZB4OyVo0uNsKNQL/kgt92pEk8jrXX8HUMkL3Z/8I+Rms
-# ReSbOKeuChA8WJBdLCRNXX7goplGg9I04ufLxZS2UUVOBpOyFM/bHaIpLHaajsYQ
-# k2AvF0XnpWkDNFXPI7cTWT6SKvCaXz6ufjkg4YmHTO4FZhmBOrvHKs4jl2uBo+4J
-# hMZj/wDE3PXHdJcs7zUlpmojUhrSW2seIccmtJwK5pyCboUxCSfKEIOYlMk=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCB1+rRF71Jj
+# YBzz20plENaiKW6ciRRIet+EIazIe8iAaTANBgkqhkiG9w0BAQEFAASCAYCGSKxm
+# VA0E7k1teABjTmlNPEM/ch+ZAEqZY78Jl0Zr4hDa+Im5+VAdwmLFAIId36bIwgkY
+# iNgENPX99TBZDNZF7RiqLofFCdgkz1CWtWonjcxB1zB2cvdgTYRJ3DP4Y5QMgPYz
+# 6yw+kR4q1G+q4rgaG9VLwwJYTk0t+cwGiWpG3czObi37UNpLQyNo1cHjOcGHH/Xq
+# ROpq05O9H+6UuzMcfT1sAbHXuKTBRanAgx4GeOdFUKrhGQAPX9GVTrZu/bm/L2Ra
+# OwwQD5kBmFVPI2HU26oGsGdmcTAr70GaoWflI3WsNDjTj19cgY2YQ8TpZEV68A7K
+# AFvFueDJZbbQx43yMcLlBzlf2lZJtDhgE0avIKum4WAAcoZfGfR5zjT27GS1G4fw
+# RrJZlCPsrFrzZD/S8js1qXGQrokfSNSXfINNQjJa9DNiuPyJuvaHYiqhjpJB8Kb4
+# 25xA4wUirrl+CAxhMyJCgeclhXWOVdK9z8yIJk7I0R/lW2ssoruioWoi7MA=
 # SIG # End signature block

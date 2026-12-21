@@ -59,6 +59,8 @@ function Update-WinGetModule {
 $selfUpdate = try { Update-Self | Out-Host; 'ok' } catch { "failed: $_" }
 try { Update-WinGetModule | Out-Host } catch { Write-Warning "module update: $_" }
 Import-Module Microsoft.WinGet.Client
+# -Source winget everywhere: still lists every installed app, but only contacts the winget catalog. Without it the
+# msstore source fails as SYSTEM, or where DNS filters block the Store ("An error occurred while connecting to the catalog").
 
 $failures = @()
 foreach ($p in Get-WinGetPackage -Source winget | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' }) {
@@ -96,8 +98,8 @@ Stop-Transcript | Out-Null
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCB+RkolQZ6VDVZr
-# JsK8wOPeEooLhhFt5A25s0N0As0tu6CCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBhEE8FfbaxAmrL
+# Qyxwq+pmN+Q2vU+ry28XBfGuiyhhSaCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -123,14 +125,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCPmx2sGoFW
-# Tieftuk8I1lyVIh0sslG1G04zTnmNVB4aDANBgkqhkiG9w0BAQEFAASCAYA9mr1P
-# O3w+xPbBOYjg06z/vFrZjG9mAK3Nr1hMNzc0hFldidIY7nmjYGhYsiJXDzi7K7LD
-# 0kLB7qdG0GO+vg5GxUEScGehMkWxahsptmdrvmFAIXYKwXMwzvFOr7CfS5xfSSSM
-# 6n7hw5z8iThv3r3pM3C6wtI3PyUb3hOmvIg5F7MhJUp9UN/zdWcelBC/H/ptxKAK
-# VKx80H2YYpHeudQVg6FjSTFoLia6TWEpg8Q54YLQM2H+KNRtDS3mMTAyoKCQOID2
-# nrT38veGm6l8SOSmB1Wdu0Fr4AMLfvx0yywJEPgc6SDzSCrZN7BpxLFGoBNk3UYT
-# edcG35XVuqaGCkn1+vdCZL8oh/74vJKe2WauV1mKyUzOhrTKHJsrCcmC1mrYfI9O
-# t1YgePI9vymIsbvt3nsv2OkR5xc1Q/eG449ICh5zee2zsfJfHbcDVthFR3k5Th2U
-# PYBJRStUzVtp5sN6uKIiPiDAde8zayi4gI2adTwJ9wuseCZixHOnF1vG70A=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDD0T5cZzGd
+# pxzXAR6EE0AR9j76xHI9U+HGtTLlwZ4UTDANBgkqhkiG9w0BAQEFAASCAYAlyeut
+# UgVh2Ms6zHV0jBPKbFFUnmT9FQfRNU2gmbn04D2G0GTtibJ7LbUbE3OQfdfbN1SS
+# aZm9TJSorxMkcoKRmW+G1NxUGa+eCap/O8BZZxFbFU+r9YZjfdACvyKEYXm+RokC
+# JYcRX7/yG7LmQUnvpTq/R/3hbnjoXbGvhz91VSt44GfyiGvgIvtuH7uucWJJq+eC
+# 8015x6pxZVPVXaiMaA3u13j0ks9RntqzegrKI9zH+QmRdHx6vGnOBQobgGfLiERx
+# 2YF85Uk/73bW3oPxH02Jdc/nMDPx00sXYMwYOBiPyooSHPUlKhP039OMIgq20LZr
+# J/ucXf2J4pSq8+V7C85KgJURkYHGVXEhgJRf3OvwyMUOq048ndoKf55xbNZajNpQ
+# roI3exGWCWx5TdzVR6zDqGuUSNZaFxVHiVjJdx+HkB9gSJEga7FQZbd+XOIyS0WW
+# nRHSiY0hDF7cDz4VKARqa3u402qKZo9TPIvV2Bd8BNdDAPqTQMNxdCeivYg=
 # SIG # End signature block
