@@ -2,7 +2,8 @@
 # 1. Self-update from the public release repo, only with a valid signature from a pinned signer.
 # 2. winget upgrade of everything machine-wide (winget source only, never --include-unknown).
 # 3. choco upgrade all, if choco is installed.
-# 4. Write machine-state.json, which the user task puts into its report.
+# 4. Write machine-state.json, which the user task puts into its report: apps, raw uninstall list, Python and npm
+#    packages, drivers, hardware and security state (see Inventory.ps1).
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 $dir = $DiraConfig.InstallDir
@@ -12,17 +13,21 @@ function Update-Self {
     $trusted = @(Get-Content "$dir\trusted-signers.txt" | Where-Object { $_ })
     $tmp = Join-Path $env:TEMP "dira-update-$(Get-Random)"
     New-Item -ItemType Directory $tmp | Out-Null
-    try {
-        # ponytail: the file list comes from the running Config.ps1, so a file added in a release arrives one run later.
-        foreach ($f in $DiraConfig.Files) {
-            Invoke-WebRequest "$($DiraConfig.UpdateBaseUrl)/$f" -OutFile "$tmp\$f" -UseBasicParsing
-            $sig = Get-AuthenticodeSignature "$tmp\$f"
-            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -notin $trusted) {
-                throw "refused $f`: signature $($sig.Status), signer $($sig.SignerCertificate.Thumbprint)"
-            }
+    function Get-Verified($f) {
+        Invoke-WebRequest "$($DiraConfig.UpdateBaseUrl)/$f" -OutFile "$tmp\$f" -UseBasicParsing
+        $sig = Get-AuthenticodeSignature "$tmp\$f"
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -notin $trusted) {
+            throw "refused $f`: signature $($sig.Status), signer $($sig.SignerCertificate.Thumbprint)"
         }
+    }
+    try {
+        # The new Config.ps1 first (verified before it runs): its file list says what else to fetch, so a file added
+        # in a release arrives in the same run.
+        Get-Verified 'Config.ps1'
+        $files = & { . "$tmp\Config.ps1"; $DiraConfig.Files }
+        foreach ($f in $files | Where-Object { $_ -ne 'Config.ps1' }) { Get-Verified $f }
         # Every file is verified before any is replaced, so a half-updated set can't happen.
-        foreach ($f in $DiraConfig.Files) {
+        foreach ($f in $files) {
             if ((Get-FileHash "$tmp\$f").Hash -ne (Get-FileHash "$dir\$f" -ErrorAction SilentlyContinue).Hash) {
                 Copy-Item "$tmp\$f" "$dir\$f" -Force
                 "updated $f"
@@ -30,7 +35,6 @@ function Update-Self {
         }
     } finally { Remove-Item $tmp -Recurse -Force }
 }
-
 function Get-OsInfo {
     $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     $patch = Get-HotFix | Where-Object InstalledOn | Sort-Object InstalledOn -Descending | Select-Object -First 1
@@ -42,6 +46,34 @@ function Get-OsInfo {
         lastPatchKb    = $(if ($patch) { $patch.HotFixID })
         rebootPending  = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or
                          (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+    }
+}
+
+function Get-Hardware {
+    $cs = Get-CimInstance Win32_ComputerSystem
+    $bios = Get-CimInstance Win32_BIOS
+    [ordered]@{ manufacturer = $cs.Manufacturer; model = $cs.Model; bios = $bios.SMBIOSBIOSVersion
+                biosDate = $(if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString('yyyy-MM-dd') }) }
+}
+
+# Third-party drivers only: Microsoft's own come with Windows Update.
+function Get-Drivers {
+    Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DriverProviderName -and $_.DriverProviderName -ne 'Microsoft' } |
+        Sort-Object DeviceName, DriverVersion -Unique | ForEach-Object {
+            [ordered]@{ device = $_.DeviceName; provider = $_.DriverProviderName; version = $_.DriverVersion
+                        date = $(if ($_.DriverDate) { $_.DriverDate.ToString('yyyy-MM-dd') }) } }
+}
+
+function Get-SecurityState {
+    $dg = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction SilentlyContinue
+    $ci = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Config' -ErrorAction SilentlyContinue
+    [ordered]@{
+        secureBoot                = $(try { Confirm-SecureBootUEFI } catch { $null })   # null: legacy BIOS
+        memoryIntegrity           = $(if ($dg) { 2 -in $dg.SecurityServicesRunning })
+        # Not set = Windows default (on since Windows 11 22H2).
+        vulnerableDriverBlocklist = $(if ($null -ne $ci.VulnerableDriverBlocklistEnable) { $ci.VulnerableDriverBlocklistEnable -eq 1 } else { 'default' })
+        bitlocker                 = @(Get-CimInstance -Namespace root\CIMV2\Security\MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume -ErrorAction SilentlyContinue |
+            Where-Object DriveLetter | ForEach-Object { [ordered]@{ drive = $_.DriveLetter; protection = @('off', 'on', 'unknown')[$_.ProtectionStatus] } })
     }
 }
 
@@ -57,6 +89,7 @@ function Update-WinGetModule {
 }
 
 $selfUpdate = try { Update-Self | Out-Host; 'ok' } catch { "failed: $_" }
+. "$PSScriptRoot\Inventory.ps1"
 try { Update-WinGetModule | Out-Host } catch { Write-Warning "module update: $_" }
 Import-Module Microsoft.WinGet.Client
 # -Source winget everywhere: still lists every installed app, but only contacts the winget catalog. Without it the
@@ -91,15 +124,24 @@ $state = [ordered]@{
     })
     failures      = $failures
     choco         = $choco
+    arp           = Get-Safely 'arp' { Get-ArpEntries 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' }
+    python        = Get-Safely 'python' {
+        Get-PythonEnvs 'arcgis' (Get-SubFolders "$env:ProgramFiles\ArcGIS\Pro\bin\Python\envs")
+        Get-PythonEnvs 'registered' (Get-RegisteredPythons 'HKLM:\SOFTWARE\Python', 'HKLM:\SOFTWARE\WOW6432Node\Python') }
+    npm           = Get-Safely 'npm' { Get-NpmPackages "$env:ProgramFiles\nodejs\node_modules" }
+    hardware      = (Get-Safely 'hardware' { Get-Hardware })[0]
+    drivers       = Get-Safely 'drivers' { Get-Drivers }
+    security      = (Get-Safely 'security' { Get-SecurityState })[0]
+    inventoryErrors = $inventoryErrors
 }
-$state | ConvertTo-Json -Depth 5 | Set-Content "$dir\machine-state.json" -Encoding UTF8
+$state | ConvertTo-Json -Depth 8 | Set-Content "$dir\machine-state.json" -Encoding UTF8
 Stop-Transcript | Out-Null
 
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBhEE8FfbaxAmrL
-# Qyxwq+pmN+Q2vU+ry28XBfGuiyhhSaCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAnFNTKFb4OQ9fq
+# KPhMSXOgwhtPX8j+brg4QV2DjU/7wKCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -125,14 +167,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDD0T5cZzGd
-# pxzXAR6EE0AR9j76xHI9U+HGtTLlwZ4UTDANBgkqhkiG9w0BAQEFAASCAYAlyeut
-# UgVh2Ms6zHV0jBPKbFFUnmT9FQfRNU2gmbn04D2G0GTtibJ7LbUbE3OQfdfbN1SS
-# aZm9TJSorxMkcoKRmW+G1NxUGa+eCap/O8BZZxFbFU+r9YZjfdACvyKEYXm+RokC
-# JYcRX7/yG7LmQUnvpTq/R/3hbnjoXbGvhz91VSt44GfyiGvgIvtuH7uucWJJq+eC
-# 8015x6pxZVPVXaiMaA3u13j0ks9RntqzegrKI9zH+QmRdHx6vGnOBQobgGfLiERx
-# 2YF85Uk/73bW3oPxH02Jdc/nMDPx00sXYMwYOBiPyooSHPUlKhP039OMIgq20LZr
-# J/ucXf2J4pSq8+V7C85KgJURkYHGVXEhgJRf3OvwyMUOq048ndoKf55xbNZajNpQ
-# roI3exGWCWx5TdzVR6zDqGuUSNZaFxVHiVjJdx+HkB9gSJEga7FQZbd+XOIyS0WW
-# nRHSiY0hDF7cDz4VKARqa3u402qKZo9TPIvV2Bd8BNdDAPqTQMNxdCeivYg=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAgPHn3okBz
+# owkEkjESEfS+gsASVR8MfX5kE8Q1+uA09jANBgkqhkiG9w0BAQEFAASCAYCqHBts
+# wE1UyBPUz21l/6bd1L0S2ijcyUD/6FTHTxdY/wLa0XPj3sKqGJuemWBv2qlqm4B9
+# qOvwSbeWkKpo5Jq/naneFhoHFIOwkQ/cUCzdmzGDicEOlnqVRab13WM2HzkJ9CgX
+# AAxn41651wd/G7MaqG1YqxRRw0oCsdUyuYn4GAUUDh1Zc/hVd3MK+0YLB0ZANrev
+# 2kOTj++EK/0T+4Qj518Q51L7ieVFWmI2bYYrhmb1cwjGiCuCv7EtkB+SifzgtyvX
+# 4yKIfi8/C3sjd+g2al6nFvpiF9Ok0qe88DMUqqgsDQwn5WjiDaJeSyHV+Br6W0jb
+# xu+TPji6eg4iU0SoC84Gd+H55Xw1M2zkIpLTFjDHgsqVi6bzZmIw8LKHU90z/RsV
+# a10vUoad6zrkjMvSTIB3Z+kAiWhI4gmAj64Yz5EfxOCuBn2M6cgcrJY6kr9NdpaY
+# QbRW6ZmtRZtWxErmdXjGZTeqng4UEJf9MH0BDLXjLXZWHQ1yWKER5Pe7lp4=
 # SIG # End signature block

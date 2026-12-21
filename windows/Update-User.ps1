@@ -1,10 +1,12 @@
 # Task DiraUpdate-User, runs in every logged-on user's session in Windows PowerShell 5.1.
 # 1. winget upgrade of this user's own apps (the ones the SYSTEM task can't see), scoop update if scoop is installed.
-# 2. Report = machine-state.json + this user's apps, CMS-encrypted, sent through SMTP2GO.
+# 2. Report = machine-state.json + this user's apps, Python/npm packages and browser/editor extensions (Inventory.ps1),
+#    CMS-encrypted, sent through SMTP2GO.
 # 3. Window (on top until closed) listing only what the user can act on: failed upgrades and apps whose version winget
 #    can't read.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\Inventory.ps1"
 $dir = $DiraConfig.InstallDir
 $local = "$env:LOCALAPPDATA\DiraInventory"
 New-Item -ItemType Directory $local -Force | Out-Null
@@ -77,6 +79,24 @@ $report = [ordered]@{
                         available = $(if ($_.IsUpdateAvailable) { $_.AvailableVersions[0] }) } })
         failures = $failures
         scoop    = $scoop
+        arp      = Get-Safely 'arp' { Get-ArpEntries 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' }
+        python   = Get-Safely 'python' {
+            $arcgis = "$env:LOCALAPPDATA\ESRI\conda\envs", "$env:LOCALAPPDATA\Programs\ArcGIS\Pro\bin\Python\envs"
+            Get-PythonEnvs 'arcgis' (Get-SubFolders $arcgis)
+            Get-PythonEnvs 'registered' (@(Get-RegisteredPythons 'HKCU:\SOFTWARE\Python') +
+                @('miniforge3', 'miniconda3', 'anaconda3' | ForEach-Object { "$env:USERPROFILE\$_" }))
+            $pipx = @("$env:PIPX_HOME\venvs", "$env:USERPROFILE\pipx\venvs", "$env:LOCALAPPDATA\pipx\pipx\venvs")
+            if (Get-Command pipx -ErrorAction SilentlyContinue) { $pipx += pipx environment --value PIPX_LOCAL_VENVS 2>$null }
+            Get-PythonEnvs 'pipx' (Get-SubFolders ($pipx | Where-Object { $_ -and $_ -ne '\venvs' }))
+            $uv = @("$env:APPDATA\uv\tools")
+            if (Get-Command uv -ErrorAction SilentlyContinue) { $uv += uv tool dir 2>$null }
+            Get-PythonEnvs 'uv' (Get-SubFolders $uv) }
+        npm      = Get-Safely 'npm' {
+            $nm = @("$env:APPDATA\npm\node_modules")
+            if (Get-Command npm -ErrorAction SilentlyContinue) { $nm += Join-Path (npm prefix -g 2>$null | Select-Object -First 1) 'node_modules' }
+            Get-NpmPackages $nm }
+        extensions = Get-Safely 'extensions' { Get-BrowserExtensions; Get-EditorExtensions }
+        inventoryErrors = $inventoryErrors
     }
 }
 
@@ -136,8 +156,8 @@ Stop-Transcript | Out-Null
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCACZsys9uZNbmge
-# 8qJ6M9ycp2Csl2hC22lT6Mzxa+tnEKCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDTT+14X8nUzpQB
+# 2IiPDOn4GeTVnvOeb+gXvXx8Qs0uq6CCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -163,14 +183,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDcHCZwtcT7
-# QflV9ZyqB/F7FU412hHRZXBDy4/cuYLgYjANBgkqhkiG9w0BAQEFAASCAYAdQp1b
-# TQFLIVnjQJzlBtuMloM1buPBxmfLxH9SeFcLSjTMBxADM+5gEPaSy3Y55a4Vh/jb
-# rgPxY525DlKM/rMMcqpdBOTSUnrlmlP4Xo2tsT96kaQr5DHo4e5Ao6HZnURR/1Xt
-# T8R4NgTh6f8TTY6yyHzKEc0slhpNLTX5sxdTcDJpo75S8q5S4hKJwsfG/HEObvy7
-# 2CjJgRm6EOtrZneQjDyzVbHrKVcAIFMPtjsn125cL42JkUTmPgS+xTDlGbMLpPQT
-# i0CpsFvOS5wsVJzO92KShJoH+HzCBqGlZjJbJHp6w/7xdP0dfsKu8Ex9udCJ0uM+
-# B/wlIpKOq79OiAniX5DjZ6S0wMQh7E2a6CagAWYoXcWQISxp1kQgzaYq60ZTLpgB
-# ZzBo3IinwYj5Rrg8CiE6+xPW1HU/R735bqNJwav6RWJPG2q2VYh5Z4ZaCG74Kj6n
-# 6vk+M4L3A18PsFrtny+0sr/233ZHoPTBBgf0X6IY7OwWS0JEfbgNlmIe/8A=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCALUecjhDsv
+# G3qCPJF80p+3AbTYueU+Qjyuro31iQ0MRjANBgkqhkiG9w0BAQEFAASCAYBlSgtL
+# 7PiXyvjwRofoVFjfKVrerYCiXsd5ezEJ/6NP5xH5U8ez5PJosN3nBdnzj9RmxgfI
+# oIu1SL+IUzS/Qv2sYOKcFw9e9ai4+uW5e6k7sLPqSCHbE0kc+YmUOEOx3fZzQmX+
+# qwuT3L2LtNUtBex3A8GizpxN/TWQF73mUO+mb8lGerc2XkP7zj73GiwwRexEGwZN
+# Dhhfv23CTAHA6/kwyz2a7mI6Fys0obLi/jVz8uygqNievt0ewD30UpY/oIllfukC
+# b5N9mWSGhW0AmxeARFCuMxl3gZadb0eQLa9XNCh0DCL6PoBfW+UdxXWduyQ/dOtv
+# 1xGhqcs6biZGqODBetQQi+kmmnx1JyxhZHd8xT88hg3UfRlKtmu4cPYEW6vJiJYR
+# OGYob5U9WTgta6J2uuRpdrm2dIuFI+mZoc4D8JqJQ67heXciHVSVkeFPZpPXIHMG
+# DnPm4EmucOAdvEsMLUth9+5IvXpMGIL7BBjZwSXjzSi7PUtvBBO/uFhGMXc=
 # SIG # End signature block
