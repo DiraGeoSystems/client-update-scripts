@@ -113,19 +113,15 @@ Register-ScheduledTask -TaskPath $taskPath -TaskName 'DiraUpdate-User' -Force -S
     -Trigger @((New-ScheduledTaskTrigger -Weekly -DaysOfWeek Thursday -At '12:45'), $logon) `
     -Principal (New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited) | Out-Null
 
-# Let users start the machine task (the toast's "Update now"): read + execute for BUILTIN\Users on that task only.
+# Let users start the machine task (the "Update now" button in the window): read + execute for BUILTIN\Users on that task only.
 $svc = New-Object -ComObject Schedule.Service
 $svc.Connect()
 $task = $svc.GetFolder($taskPath.TrimEnd('\')).GetTask((Split-Path $DiraConfig.MachineTask -Leaf))
 $sd = $task.GetSecurityDescriptor(4)   # DACL only
 if ($sd -notmatch '\(A;;GRGX;;;BU\)') { $task.SetSecurityDescriptor($sd + '(A;;GRGX;;;BU)', 0) }
 
-# dira-update: link opened by the toast button, starts the machine task.
-New-Item "$protocolKey\shell\open\command" -Force | Out-Null
-Set-ItemProperty $protocolKey '(default)' 'URL:Dira update'
-Set-ItemProperty $protocolKey 'URL Protocol' ''
-Set-ItemProperty "$protocolKey\shell\open\command" '(default)' `
-    "`"$env:WINDIR\System32\conhost.exe`" --headless `"$env:WINDIR\System32\schtasks.exe`" /run /tn `"$($DiraConfig.MachineTask)`""
+# Remove the dira-update: link of versions up to 0.1.6 (the toast button). The window starts the task directly.
+Remove-Item $protocolKey -Recurse -ErrorAction SilentlyContinue
 
 Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.MachineTask -Leaf)
 "installed $($DiraConfig.Version), first machine run started (log: $dir\machine.log)"
@@ -133,8 +129,8 @@ Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.Machin
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCC+z37Lk988Wpi1
-# jlvVPLkpgGLy5Txalo4iF7DA3/I4W6CCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAEmpgZ1BjYA5B9
+# Gf+q9EyAR9fwTVYTwZK4N5eVNPyTraCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -160,14 +156,14 @@ Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.Machin
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCB1+rRF71Jj
-# YBzz20plENaiKW6ciRRIet+EIazIe8iAaTANBgkqhkiG9w0BAQEFAASCAYCGSKxm
-# VA0E7k1teABjTmlNPEM/ch+ZAEqZY78Jl0Zr4hDa+Im5+VAdwmLFAIId36bIwgkY
-# iNgENPX99TBZDNZF7RiqLofFCdgkz1CWtWonjcxB1zB2cvdgTYRJ3DP4Y5QMgPYz
-# 6yw+kR4q1G+q4rgaG9VLwwJYTk0t+cwGiWpG3czObi37UNpLQyNo1cHjOcGHH/Xq
-# ROpq05O9H+6UuzMcfT1sAbHXuKTBRanAgx4GeOdFUKrhGQAPX9GVTrZu/bm/L2Ra
-# OwwQD5kBmFVPI2HU26oGsGdmcTAr70GaoWflI3WsNDjTj19cgY2YQ8TpZEV68A7K
-# AFvFueDJZbbQx43yMcLlBzlf2lZJtDhgE0avIKum4WAAcoZfGfR5zjT27GS1G4fw
-# RrJZlCPsrFrzZD/S8js1qXGQrokfSNSXfINNQjJa9DNiuPyJuvaHYiqhjpJB8Kb4
-# 25xA4wUirrl+CAxhMyJCgeclhXWOVdK9z8yIJk7I0R/lW2ssoruioWoi7MA=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDJryJVyiC9
+# q9bdlMsszooYnG2iqNgZ4XTPMXXG0wDWfDANBgkqhkiG9w0BAQEFAASCAYCAq2M4
+# fZRIgbrQ7hiMwOg4mvKURRsY1Jh66lqMHImEsWL/NtU9oyNtmPwUNwZ0vRa02S2U
+# S4ZQma4zlEn1bdjIGiiDjo+u/ryfH5faGrVp82rkW2L45eDUr+U7Qfnre/osL08p
+# 0WdeXRNjkocciubWcL4MIvDML1KppLTVBC1u4YtTDsx+LBqtxVsLmCpRZfHo8aw6
+# x65L3UYrLTiELNXT6tODY+NDLsGAdIc5CWWSUqE6i57km44FXcN277HLgCzc31of
+# IHzTGJvkKj2Sh6LrqYEiQbx3KT12Ql3ak1kpE056g+CXFALPTKCs19avXJAiRSP4
+# gn4l6rLhsehk/taZSzudKEMqm7xGqnaXdGIq831H8Prydm6oganxKMTrG9mmaxex
+# K5oZW5JMHVOaqEDM8SDrzz1UqW3cjez4Wq8BrQL2DFTICn6ZVxAAeeEAGyZv+75Q
+# OTQ3NuXnqZugrEhC6StttC/HW+QjBSEGedIVrUvqdmUb4/5cn/3YvLPEwqY=
 # SIG # End signature block

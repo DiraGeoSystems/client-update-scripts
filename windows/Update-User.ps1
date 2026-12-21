@@ -1,7 +1,8 @@
-# Task DiraUpdate-User, runs in every logged-on user's session in Windows PowerShell 5.1 (needed for toasts with buttons).
+# Task DiraUpdate-User, runs in every logged-on user's session in Windows PowerShell 5.1.
 # 1. winget upgrade of this user's own apps (the ones the SYSTEM task can't see), scoop update if scoop is installed.
 # 2. Report = machine-state.json + this user's apps, CMS-encrypted, sent through SMTP2GO.
-# 3. Toast listing only what the user can act on: failed upgrades and apps whose version winget can't read.
+# 3. Window (on top until closed) listing only what the user can act on: failed upgrades and apps whose version winget
+#    can't read.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 $dir = $DiraConfig.InstallDir
@@ -41,7 +42,7 @@ if ($machine) {
     foreach ($p in Get-MyPackages | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' }) {
         try {
             # -Scope User: per-user installers only. An app whose installer needs admin rights is not attempted
-            # (that would pop up UAC prompts in the background) and ends up in the toast instead.
+            # (that would pop up UAC prompts in the background) and ends up in the window instead.
             $r = Update-WinGetPackage -Id $p.Id -Source winget -MatchOption Equals -Mode Silent -Scope User
             if ($r.Status -ne 'Ok') { throw "$($r.Status) (installer exit $($r.InstallerErrorCode))" }
             "upgraded $($p.Name) $($p.InstalledVersion)"
@@ -94,36 +95,49 @@ $r = Invoke-RestMethod 'https://api.smtp2go.com/v3/email/send' -Method Post -Con
 if ($r.data.failed -ne 0) { throw "SMTP2GO send failed: $($r.data.failures -join '; ')" }
 Set-Content $stamp (Get-Date).ToString('o')
 
-# Toast: failed upgrades (machine and user) and winget apps with unknown version. Everything else stays in the report.
+# Window: failed upgrades (machine and user) and winget apps with unknown version. Everything else stays in the report.
 $failed = @(@($machine.failures) + $failures | Where-Object { $_ } | ForEach-Object { $_.name })
 $unknown = @(@($machine.packages) + @($report.userPart.packages) |
     Where-Object { $_ -and $_.source -eq 'winget' -and $_.version -eq 'Unknown' } | ForEach-Object { $_.name })
 
 function Format-Names($names) {
-    $shown = ($names | Select-Object -First 5) -join ', '
-    if ($names.Count -gt 5) { "$shown and $($names.Count - 5) more" } else { $shown }
+    $shown = ($names | Select-Object -First 10) -join ', '
+    if ($names.Count -gt 10) { "$shown and $($names.Count - 10) more" } else { $shown }
 }
 
 $lines = @()
-if ($failed) { $lines += "Could not be updated automatically: $(Format-Names $failed). Close them and click Update now." }
-if ($unknown) { $lines += "Please check for updates by hand: $(Format-Names $unknown)." }
+if ($failed) { $lines += "These programs could not be updated automatically: $(Format-Names $failed).`r`nClose them and click Update now." }
+if ($unknown) { $lines += "Please check these programs for updates by hand (Help > Check for updates), or ask IT: $(Format-Names $unknown)." }
 if ($lines) {
-    [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-    [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
-    $texts = ($lines | ForEach-Object { "<text>$([Security.SecurityElement]::Escape($_))</text>" }) -join ''
-    $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-    $xml.LoadXml("<toast duration=`"long`"><visual><binding template=`"ToastGeneric`"><text>Some apps need attention</text>$texts</binding></visual>" +
-        "<actions><action content=`"Update now`" activationType=`"protocol`" arguments=`"dira-update:`"/></actions></toast>")
-    $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
-    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+    # A window that stays on top until closed: toasts end up unseen in the notification center.
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    [Windows.Forms.Application]::EnableVisualStyles()
+    $form = New-Object Windows.Forms.Form -Property @{
+        Text = 'Dira updates: some programs need attention'; TopMost = $true; StartPosition = 'CenterScreen'
+        FormBorderStyle = 'FixedDialog'; MaximizeBox = $false; MinimizeBox = $false; ShowInTaskbar = $true
+        AutoSize = $true; AutoSizeMode = 'GrowAndShrink'; Font = New-Object Drawing.Font('Segoe UI', 10) }
+    $panel = New-Object Windows.Forms.FlowLayoutPanel -Property @{
+        FlowDirection = 'TopDown'; AutoSize = $true; Padding = New-Object Windows.Forms.Padding(16) }
+    $panel.Controls.Add((New-Object Windows.Forms.Label -Property @{
+        AutoSize = $true; MaximumSize = New-Object Drawing.Size(520, 0); Text = $lines -join "`r`n`r`n" }))
+    $buttons = New-Object Windows.Forms.FlowLayoutPanel -Property @{
+        FlowDirection = 'RightToLeft'; AutoSize = $true; Margin = New-Object Windows.Forms.Padding(0, 16, 0, 0) }
+    $ok = New-Object Windows.Forms.Button -Property @{ Text = 'Understood'; AutoSize = $true; DialogResult = 'OK' }
+    $now = New-Object Windows.Forms.Button -Property @{ Text = 'Update now'; AutoSize = $true; DialogResult = 'Yes' }
+    $buttons.Controls.AddRange(@($ok, $now))
+    $panel.Controls.Add($buttons)
+    $form.Controls.Add($panel)
+    $form.AcceptButton = $ok
+    # Users may start the machine task (Install-Client.ps1 grants it). It retries the machine-wide upgrades.
+    if ($form.ShowDialog() -eq 'Yes') { schtasks.exe /run /tn $DiraConfig.MachineTask | Out-Host }
 }
 Stop-Transcript | Out-Null
 
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAnwl3uaxtXVzk/
-# 5K9K4BcXDxa0wS+llut13Y+rGfS19qCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCACZsys9uZNbmge
+# 8qJ6M9ycp2Csl2hC22lT6Mzxa+tnEKCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -149,14 +163,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAF0WKakgEx
-# 1Ad0MayFVSOESdgivs0+xGWU1S6L16VRUTANBgkqhkiG9w0BAQEFAASCAYAjD1/7
-# dGSoWYx5YyiYZ6oFFLF5MleEUUR0Et2I8E/GjlYXMN6fXAmkJyXMtfVpSjQ+SDuH
-# bXYl70j5SIZFRm09zxQAgYmsQ+FRUk7f/UeZ8bKPshg00EDNgxxkJPCX0T6NG/5H
-# dzJSQLahxfL6J9l29w4Y+Q9kTyII18+lFBxrNtuMOYIBMWIoTPAaQ11k9lFWBNT8
-# VypMZeRS4SICJ4qFL7Eu+wHHmDJsCU1Q294g7VcD5GBkfMtkkTMnaOCs4sBQFjOV
-# DSPoMEpPITSm+ku99HHJvg4+dxhxEhKSrzzMbChMgDA1zmna2Gpf5+1S1qvggWR5
-# 5RNjgTXAqeMH/0wxg6zdjlTMmMST5DjBAsmeRXMZ7rGNzq0quiiG+MDk0T4v9V+5
-# vX2zIZLKrnwYlfsVCzAC9s9ChUkTH8J10t6hoFQzryscPj5UdoSlijp+Fz2Obp9P
-# hYnNrfjatzW/JAPlv15LnUqtWu9AX0CrSxmGus/udYmGUxAFHlWVRGlM+KU=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDcHCZwtcT7
+# QflV9ZyqB/F7FU412hHRZXBDy4/cuYLgYjANBgkqhkiG9w0BAQEFAASCAYAdQp1b
+# TQFLIVnjQJzlBtuMloM1buPBxmfLxH9SeFcLSjTMBxADM+5gEPaSy3Y55a4Vh/jb
+# rgPxY525DlKM/rMMcqpdBOTSUnrlmlP4Xo2tsT96kaQr5DHo4e5Ao6HZnURR/1Xt
+# T8R4NgTh6f8TTY6yyHzKEc0slhpNLTX5sxdTcDJpo75S8q5S4hKJwsfG/HEObvy7
+# 2CjJgRm6EOtrZneQjDyzVbHrKVcAIFMPtjsn125cL42JkUTmPgS+xTDlGbMLpPQT
+# i0CpsFvOS5wsVJzO92KShJoH+HzCBqGlZjJbJHp6w/7xdP0dfsKu8Ex9udCJ0uM+
+# B/wlIpKOq79OiAniX5DjZ6S0wMQh7E2a6CagAWYoXcWQISxp1kQgzaYq60ZTLpgB
+# ZzBo3IinwYj5Rrg8CiE6+xPW1HU/R735bqNJwav6RWJPG2q2VYh5Z4ZaCG74Kj6n
+# 6vk+M4L3A18PsFrtny+0sr/233ZHoPTBBgf0X6IY7OwWS0JEfbgNlmIe/8A=
 # SIG # End signature block
