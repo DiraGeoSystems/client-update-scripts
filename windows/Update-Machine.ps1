@@ -1,4 +1,4 @@
-# Task DiraUpdate-Machine, runs as SYSTEM in Windows PowerShell 5.1.
+# Task DiraUpdate-Machine, runs as SYSTEM in PowerShell 7 (Microsoft.WinGet.Client does not support SYSTEM in 5.1).
 # 1. Self-update from the public release repo, only with a valid signature from a pinned signer.
 # 2. winget upgrade of everything machine-wide (winget source only, never --include-unknown).
 # 3. choco upgrade all, if choco is installed.
@@ -45,8 +45,19 @@ function Get-OsInfo {
     }
 }
 
+function Update-WinGetModule {
+    # Kept in Windows PowerShell's folder, where the user task (5.1) finds it too.
+    # ponytail: old versions stay in the folder, Import-Module takes the newest. Prune if disk space ever matters.
+    $mods = "$env:ProgramFiles\WindowsPowerShell\Modules"
+    $latest = (Find-PSResource Microsoft.WinGet.Client -Repository PSGallery).Version
+    if (-not (Test-Path "$mods\Microsoft.WinGet.Client\$latest")) {
+        Save-PSResource Microsoft.WinGet.Client -Repository PSGallery -TrustRepository -Path $mods
+        "installed Microsoft.WinGet.Client $latest"
+    }
+}
+
 $selfUpdate = try { Update-Self | Out-Host; 'ok' } catch { "failed: $_" }
-try { Update-Module Microsoft.WinGet.Client -Force } catch { Write-Warning "Update-Module: $_" }
+try { Update-WinGetModule | Out-Host } catch { Write-Warning "module update: $_" }
 Import-Module Microsoft.WinGet.Client
 
 $failures = @()
@@ -85,8 +96,8 @@ Stop-Transcript | Out-Null
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBmA2/Mcv592V7f
-# i7Zb9Bqj+gz6jEeR88CixBnTLfF9WaCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDLwgTAJr9ksUB9
+# 9fedjsMPILcDat7BPRKUN9EDUyG8rKCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -112,14 +123,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBH70XrPJh/
-# Bxdmx2O5M+nWq3AwHKVcCBZ9sObSU4FMIzANBgkqhkiG9w0BAQEFAASCAYAuPOKT
-# JSCe+Fwcl+mlvHjgueQt3Q8y57Xdzd2v4fsL+b8X4w5ccv+q+u+tA9Clf0LgHUy9
-# 7UbFLJnC7TFhvjUJtkh6O53AsPGmISX/ddlFozJKoADq1ljUy+GKu6Gn+qmXC63o
-# yVxpQz9mbWU3WSXXdGrd8chbpmvW9Vh8ZncjT6fxuphllf9sbYPiNjIcfQDqY09F
-# XVasti4D5tBRc4ZG8rrAvisIJCIWR4rUwnyblCX20xFOee4t3RLbUDIdxi0gEGmW
-# LCDA9+65N1eYIoUL3N+5fZqx/ykIN8G8ixhMQyTnCBJ/gN4L8yy1XvtSEdnQd+Lu
-# CwsmDgWAmYnFS7hqQX7NanTj1KJVq76gBzlNM244ZuMGVoVsqKGIUvymygC/IiNC
-# aa8lnA0+jT11ax4se8X+xLMOULHL35Nqf5RL5nzYp+2f/a6LH7Bq57Sxk8ixg3mr
-# oC9zLmlnGElr1ggciIohE12pYtH19wvqnbCyES+qY0azjRRsBScC8ln0Oyo=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDwkILmZfGr
+# bhxvDjs1Ql88MFKl6KrktjiVWnP873T4TTANBgkqhkiG9w0BAQEFAASCAYBbCEeR
+# 3ZdO6t00dc4jmSCd1IvVmRLf+yzUR122OMMDMZ1fsXVHtaKIeQnN+y0LUowS4X9k
+# oloTeGd40qINxIQtGRXVzi1CzhrgzDG2AQu40dLDmat0zTTi8RGHzg65zly2zoj6
+# 0/JXKkmB66G87Vl4C2OWwV6rdc3VjjxlXZkFd80wx0sx8KeGoqJ2er3M1AUawYj6
+# 1ttro48MXwpm2L0FDJe8B2YVYjhABFR4fxWVa5NBcVAUTNj5qmr5ppIrKYBcg3Nd
+# Vyvn/PCDt2FPcFFBLQcEp2/xdFeoC4EPMzeUYj9Vh+0EeULc/0aEgGobSv3YLini
+# 7ZKzsIs78h2YjavQb02gFMFKhN1Q/wjcLj8XLbMcg3gdWxawQvHTJIxMAPf7gLY/
+# ud6CMCSRikSlSHThkiKEn3jrRVCHVK4PVCEFIDB8bKtEZvi+upimVAZlESBDxr63
+# 7CqQ+2YXWx8ggX8P6vRfbW8DOygXpiDh9v00YR9W2Ehqjp0LFFKglpjOFsk=
 # SIG # End signature block

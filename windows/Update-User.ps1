@@ -18,7 +18,8 @@ if ((Test-Path $stamp) -and ((Get-Date) - (Get-Item $stamp).LastWriteTime).Total
 Start-Transcript "$local\user.log" -Force | Out-Null
 Import-Module Microsoft.WinGet.Client
 
-$machine = if (Test-Path $machineFile) { Get-Content $machineFile -Raw | ConvertFrom-Json }
+# -Encoding UTF8: PowerShell 7 writes it without BOM, which 5.1 would otherwise read as ANSI.
+$machine = if (Test-Path $machineFile) { Get-Content $machineFile -Raw -Encoding UTF8 | ConvertFrom-Json }
 $machineIds = @($machine.packages | ForEach-Object { $_.id })
 $failures = @()
 
@@ -108,8 +109,8 @@ Stop-Transcript | Out-Null
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAz5877Hp9TFowk
-# N+268cmUA0DjWG5uQz+wmVSISlnmIqCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDk3oLpTo1Cx8lR
+# gPaAqYTHy9R55Mb+SUUqd/izQ4mdmqCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -135,14 +136,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDZY3dRI9bA
-# Ja65gBBXkLQ7xdviTldS9ENCifRHaOIt4jANBgkqhkiG9w0BAQEFAASCAYBOIYFY
-# rz4dCvbrZtJyFaD+hUSpCwW5G0XPS5wtUHqS8K9xWs6pEV6unwS8EAyzNzZHkhkZ
-# +nptmwKXeZWZh6/LQtTDKsgKJgiaJnsVQ5j5Ir6P8ir4G9JcTfhKUWX45j4+zuFS
-# aruKDvhmXTfZPY+FpXw8CdDC2ihyHgGVJP8pzAjOfN/TIhRYWubwO5LU86IhXGVr
-# dJecxGGeoIZOy4WpmCgEn13IV54BBj0WabF4MkjaOrIZ66edmPGDWicZ3cxWlan/
-# B4EQ+nki7zEOukByJbVtGGcFBbnYwT5FO3QSEqmzeXd+cMceVxdiQLrIvFTuigjZ
-# qRnkcSjbaksl/lo3/aI10UUQRtAVyxwP/HnvHvPPcqdsA/QZ5DoPYgNGhrSSz7Si
-# GGEw5oB9e6SgztN+afzLLacJi9NnmhkFkdB3nljx16aYRie1lzvd+hb+1mpfonxa
-# k0X+fnTbD2SP3WUT4Wpj2AngM3N/m2KoxOsR5I7y/9rVgbNQfVVyYCpcF/o=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBp+g5gsiUC
+# vwJjdscMHPP5q+tan6eTS5d+qs/K+orWZTANBgkqhkiG9w0BAQEFAASCAYCz60tm
+# g9h+N3yDb8p8O0mzVqmDNW0tIQ7vL7NOdJJLfWsKNvkM/LEM1jvXR2QPC8Sj3TkU
+# KCpCHT/qTjszmmXoatdRmdhM+Y4WdtqFuFjtZHUg0/mC8GET2Q+NnUdlJhS3HIDG
+# hqOpUZNCTgkL+gQdfxvK1f8xNIZXxSb/kRhhcLCLpEfiBJzVMAq8mNU0FbUOQ9rR
+# 15vM3QBIt+326Qk6hPXJKNCifUEnQBDZGKlqEHzSs5fhC3M5ZNFA9TTZryq4asEG
+# ad0FCweMF6mrWgjdeeiKyUrIogH/+R4Aoa0k9VZCP1K9/7+QOKAFjpTqfBPpb/pX
+# cTEnWNVaWjp0WioZk+/WvW7Ln3Hm1lwB9ezDviI2v6NXEg1KGBz1wADUALdbLLoB
+# Dym8axLcY06AtHAjli3rG/fo4MPJe0Zxb5DBDq2oXaNGWnf7yFsLiqSR/p12qVJy
+# lKxgrP09d9rRz1+cEPwyyX3t9EMqZB4UKESsIhY1fH46/r0YsLDm4j/Xqs0=
 # SIG # End signature block

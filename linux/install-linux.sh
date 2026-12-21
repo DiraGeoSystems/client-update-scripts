@@ -2,7 +2,7 @@
 # Installs (or with --uninstall removes) the Dira inventory report on this Linux client.
 # Run from a checkout of the release repo (client-update-scripts):
 #   export SMTP2GO_ADMIN_KEY='<from the password manager>'
-#   sudo -E ./linux/install-linux.sh
+#   sudo -E sh ./linux/install-linux.sh    (sh: the release repo does not keep the executable bit)
 # The admin key only creates this machine's own key (inv-<hostname>, /email/send only) and is never stored.
 set -eu
 cd "$(dirname "$0")"

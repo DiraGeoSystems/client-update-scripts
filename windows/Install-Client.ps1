@@ -63,10 +63,18 @@ foreach ($f in $DiraConfig.Files) {
 }
 Copy-Item "$certs\inventory.cer" $dir -Force
 
-# The module goes into Windows PowerShell's AllUsers path, where both tasks find it.
+# The machine task needs PowerShell 7: Microsoft.WinGet.Client refuses to run as SYSTEM in Windows PowerShell.
+$pwsh = "$env:ProgramFiles\PowerShell\7\pwsh.exe"
+if (-not (Test-Path $pwsh)) {
+    winget install --id Microsoft.PowerShell -e --scope machine --silent --disable-interactivity `
+        --accept-package-agreements --accept-source-agreements
+    if (-not (Test-Path $pwsh)) { throw "PowerShell 7 install failed (winget exit $LASTEXITCODE)" }
+}
+# Module into Windows PowerShell's AllUsers folder, which both editions read. Save-PSResource (bundled with
+# PowerShell 7) needs no NuGet bootstrap from go.microsoft.com, unlike Install-Module in Windows PowerShell.
 if (-not (Test-Path "$env:ProgramFiles\WindowsPowerShell\Modules\Microsoft.WinGet.Client")) {
-    Install-PackageProvider NuGet -MinimumVersion 2.8.5.201 -Force | Out-Null
-    Install-Module Microsoft.WinGet.Client -Scope AllUsers -Repository PSGallery -Force
+    & $pwsh -NoProfile -Command "Save-PSResource Microsoft.WinGet.Client -Repository PSGallery -TrustRepository -Path '$env:ProgramFiles\WindowsPowerShell\Modules'"
+    if ($LASTEXITCODE) { throw 'Save-PSResource Microsoft.WinGet.Client failed' }
 }
 
 if (-not (Test-Path "$dir\smtp2go.key") -and -not $env:SMTP2GO_ADMIN_KEY) {
@@ -85,7 +93,7 @@ $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatt
     -RunOnlyIfNetworkAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 
 Register-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.MachineTask -Leaf) -Force -Settings $settings `
-    -Action (New-ScheduledTaskAction $ps "$psArgs `"$dir\Update-Machine.ps1`"") `
+    -Action (New-ScheduledTaskAction $pwsh "$psArgs `"$dir\Update-Machine.ps1`"") `
     -Trigger (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Thursday -At '12:15') `
     -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) | Out-Null
 
@@ -118,8 +126,8 @@ Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.Machin
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDjvipKtiPtbafZ
-# NCWFyowtyc+80NyCkrvGSFJ0dni8MqCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBA7vTpRmrVgMHU
+# 4pGB+98KxNEmNRrJF1+2KUNlZxVxkaCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -145,14 +153,14 @@ Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.Machin
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBAjPCIr98b
-# 6t9Gz5fEZkcb4Gc2c9EJFppGSFM2ENKrrTANBgkqhkiG9w0BAQEFAASCAYCn9Qi1
-# 1JzEW2KyvouCb5KNCmyewpY54/iSnh3m9NBt+W7ixvOJ+wfiSriSEp9V4MrurjLx
-# U+rzunYxIeuuKuszBG2iy/E9T82ShVGkF+WC0uh1ZFzyu78dPOgJTHSjTKuH9FnV
-# F1pPOVBy94zMtfaLlypAFeHoaH2lET/x4+jTLqBPMudhp2IqaRgxMXu9wexmtOJ+
-# GTjGcljK3Ack1kC2GvA+751ZouaYY/toUQUyejxe9+f7FSelcRM9U5uKawNC65da
-# 9SnKPs7cQmMPR9Xtv8Im0phWpocjvtj8YAA9o1O57H9eKHml4msKkT8NnIdVswRZ
-# F5vwH0e08tUn5ou7k9GN2Ix/tV+6IGW5ICerQQ3Ul580R/RsGFU52Hsv1idhqJYi
-# f4nWZ+8kvgk0XslcnplO4m4DISXgEeM03Ex/iPHlRbtCbvyRmzfZ3DM5iKdRRYLg
-# aCYtGla3F/+PaJ6gpnpRmLNgkqtlxqKErqgmSwUO2hN3+4vJalLQWH6Ppkg=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCC/a3/lQU6l
+# py/0vg7Q9idgArkN70sEKCN/IUdmV6DXEDANBgkqhkiG9w0BAQEFAASCAYCKh41a
+# GeVoC+ZkkUnb4Z/eMv6kcRzLO/4WWlcB7kzoQRqNiUGjyXZ4t/dvz/cVSB5FeUsg
+# PF9dNZSiOTP732EHQdDg23F09KoPeiw2qErecInWcdwIVYaLFijTEenuFsMH5Yuv
+# +6JCZ4Ccr/GmHkMpM+P/jgqaVpAJ4+Uq29+bKuFtGfFZXKMaRZE5TK//quQKfgw0
+# qjQYKAcPRWvLKfWLgpVm+VSbFzsxpfj7Nx4Uj/8CZmfH8TSsU+EM/2FCJyPHH/9X
+# AoqRCsQV9FiCFWq/A1L0ZB4OyVo0uNsKNQL/kgt92pEk8jrXX8HUMkL3Z/8I+Rms
+# ReSbOKeuChA8WJBdLCRNXX7goplGg9I04ufLxZS2UUVOBpOyFM/bHaIpLHaajsYQ
+# k2AvF0XnpWkDNFXPI7cTWT6SKvCaXz6ufjkg4YmHTO4FZhmBOrvHKs4jl2uBo+4J
+# hMZj/wDE3PXHdJcs7zUlpmojUhrSW2seIccmtJwK5pyCboUxCSfKEIOYlMk=
 # SIG # End signature block
