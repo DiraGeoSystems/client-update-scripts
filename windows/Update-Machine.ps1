@@ -61,7 +61,7 @@ try { Update-WinGetModule | Out-Host } catch { Write-Warning "module update: $_"
 Import-Module Microsoft.WinGet.Client
 
 $failures = @()
-foreach ($p in Get-WinGetPackage | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' }) {
+foreach ($p in Get-WinGetPackage -Source winget | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' }) {
     try {
         $r = Update-WinGetPackage -Id $p.Id -Source winget -MatchOption Equals -Mode Silent
         if ($r.Status -ne 'Ok') { throw "$($r.Status) (installer exit $($r.InstallerErrorCode))" }
@@ -83,7 +83,7 @@ $state = [ordered]@{
     scriptVersion = $DiraConfig.Version
     selfUpdate    = $selfUpdate
     os            = Get-OsInfo
-    packages      = @(Get-WinGetPackage | ForEach-Object {
+    packages      = @(Get-WinGetPackage -Source winget | ForEach-Object {
         [ordered]@{ name = $_.Name; id = $_.Id; version = $_.InstalledVersion; source = $_.Source
                     available = $(if ($_.IsUpdateAvailable) { $_.AvailableVersions[0] }) }
     })
@@ -96,8 +96,8 @@ Stop-Transcript | Out-Null
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDLwgTAJr9ksUB9
-# 9fedjsMPILcDat7BPRKUN9EDUyG8rKCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCB+RkolQZ6VDVZr
+# JsK8wOPeEooLhhFt5A25s0N0As0tu6CCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -123,14 +123,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDwkILmZfGr
-# bhxvDjs1Ql88MFKl6KrktjiVWnP873T4TTANBgkqhkiG9w0BAQEFAASCAYBbCEeR
-# 3ZdO6t00dc4jmSCd1IvVmRLf+yzUR122OMMDMZ1fsXVHtaKIeQnN+y0LUowS4X9k
-# oloTeGd40qINxIQtGRXVzi1CzhrgzDG2AQu40dLDmat0zTTi8RGHzg65zly2zoj6
-# 0/JXKkmB66G87Vl4C2OWwV6rdc3VjjxlXZkFd80wx0sx8KeGoqJ2er3M1AUawYj6
-# 1ttro48MXwpm2L0FDJe8B2YVYjhABFR4fxWVa5NBcVAUTNj5qmr5ppIrKYBcg3Nd
-# Vyvn/PCDt2FPcFFBLQcEp2/xdFeoC4EPMzeUYj9Vh+0EeULc/0aEgGobSv3YLini
-# 7ZKzsIs78h2YjavQb02gFMFKhN1Q/wjcLj8XLbMcg3gdWxawQvHTJIxMAPf7gLY/
-# ud6CMCSRikSlSHThkiKEn3jrRVCHVK4PVCEFIDB8bKtEZvi+upimVAZlESBDxr63
-# 7CqQ+2YXWx8ggX8P6vRfbW8DOygXpiDh9v00YR9W2Ehqjp0LFFKglpjOFsk=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCPmx2sGoFW
+# Tieftuk8I1lyVIh0sslG1G04zTnmNVB4aDANBgkqhkiG9w0BAQEFAASCAYA9mr1P
+# O3w+xPbBOYjg06z/vFrZjG9mAK3Nr1hMNzc0hFldidIY7nmjYGhYsiJXDzi7K7LD
+# 0kLB7qdG0GO+vg5GxUEScGehMkWxahsptmdrvmFAIXYKwXMwzvFOr7CfS5xfSSSM
+# 6n7hw5z8iThv3r3pM3C6wtI3PyUb3hOmvIg5F7MhJUp9UN/zdWcelBC/H/ptxKAK
+# VKx80H2YYpHeudQVg6FjSTFoLia6TWEpg8Q54YLQM2H+KNRtDS3mMTAyoKCQOID2
+# nrT38veGm6l8SOSmB1Wdu0Fr4AMLfvx0yywJEPgc6SDzSCrZN7BpxLFGoBNk3UYT
+# edcG35XVuqaGCkn1+vdCZL8oh/74vJKe2WauV1mKyUzOhrTKHJsrCcmC1mrYfI9O
+# t1YgePI9vymIsbvt3nsv2OkR5xc1Q/eG449ICh5zee2zsfJfHbcDVthFR3k5Th2U
+# PYBJRStUzVtp5sN6uKIiPiDAde8zayi4gI2adTwJ9wuseCZixHOnF1vG70A=
 # SIG # End signature block

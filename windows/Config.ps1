@@ -1,7 +1,7 @@
 # Settings shared by the client scripts. Signed and self-updated with them, so changing a value here reaches all clients
 # with the next release. Pinned signer fingerprints are NOT here on purpose: they are written once by Install-Client.ps1.
 $DiraConfig = @{
-    Version       = '0.1.1'
+    Version       = '0.1.2'
     Recipient     = 'it-inventory@dirageosystems.ch'
     Sender        = 'Dira Inventory <inventory@dirageo.com>'
     UpdateBaseUrl = 'https://raw.githubusercontent.com/DiraGeoSystems/client-update-scripts/main/windows'
@@ -13,8 +13,8 @@ $DiraConfig = @{
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCC7yOSw0o3VGYm/
-# NU0Si67b06KMtfgVFowsJw3Gmvrv0aCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBznT8YHSLNQRXM
+# IuHqVNYxivotM3pRUO5P1iWoBMglg6CCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -40,14 +40,14 @@ $DiraConfig = @{
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDj8O0xZAYe
-# jPWnoj2/2AsJgFO3EWRhNIdAZlcYXm0wczANBgkqhkiG9w0BAQEFAASCAYCbEExz
-# dprxvVYlrvvrlCO7abyuBgTYIItMrABkTScPdRggt3NBO7klHiJ7yRSBKtGPwDw3
-# a+s3Xv+eqDmAMRAjw0Syj9sknCN4Rv9qn4Kh0V+z6L5xWLAgDNWxGcGUUefBcNfK
-# CsoOQ8pOk33Gq6EiIVc+2cB+2wOjm1N1qgUYC3FdW5KG9qMge23qJWSJRgYUp0SN
-# JPj553ObfbLRWJnhxur6dZwwCTfj/DxJ83iVwsy/HMdhnTUkZqx8V3tcrTuTDDMB
-# yYIhrtmn8JNDv74NkGYy45Bmh1OdIhSi+d+2VfskJZkekSvfa6ffqq/ebebFJqk+
-# yF063CBxwWYJynP+MYT4p0js2I30zxMAGaQY4ZLR2RUEh6epM7weqyyIofcTqbGS
-# qeV3bqMfUalpEjb6nN071ZI+nsi/0YNul7u6gs+SY7PgEWxJy+UIYFbSmeduglSf
-# a7UZRjUCS1kIqd+tA2GcA5NctBba4wTHJmmQOcU/WLqZdcjoc7f2YiNxrTM=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDddTLiFL93
+# fdeKKBaDaaY7rWWXjQsCbteO2La8yfTeMjANBgkqhkiG9w0BAQEFAASCAYAN06oz
+# NOFvWvpCdpKjrFXa4A0iM2TJbNzRorDAku+1U1S2x4uvI6CUtLmLJn1FoOg/O+zl
+# CD3u18kI4hO3pk43mW3lhhTfzuHUcne3E4WvLAlqk+yeunhJW3+0RMEw9rt/s40i
+# WxLPVt+UEUtKzaJb+HY/A5t8YYvGfzrBWGh27iRJa6nd8AIZZkBepfmV2Y/ah9sg
+# MuT6JXjhMciJqZTJ9YL1YsK3IWE8u/VLxrci2kEopslUunQSlUi+oSMnf41LfHpC
+# 8bH3vvcdtwNPmoFLL9Oy6a77JqwgUs2lWgasQ2fBxtHmbwgcjXzUUB8TDq5NnN9u
+# VFOdqkzLyzsEMoPKMlLKSPs4Vrcbckvht7nLKagDuQRqGpwldH08cbaFhEa0plNs
+# Mm1auqobeVcFzx7d0qgo11HNE62nnJfX7rlU9l3zIhrQAKDo51n9J9H3gm8p2X66
+# zgpMBwFXOY0wRp63AxWYd1ElcLxjHpy5bD9JcAk2otAhJgT/G1D1oPHehKU=
 # SIG # End signature block
