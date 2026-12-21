@@ -11,7 +11,8 @@ function Get-Safely([string]$Name, [scriptblock]$Block) {
 
 function Read-Json([string]$Path) {
     # 5.1's ConvertFrom-Json fails on keys that differ only in case and on some very large files: treat as unreadable.
-    try { Get-Content $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json } catch { $null }
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }   # checked first: caught errors still fill the transcript
+    try { Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json } catch { $null }
 }
 
 # Raw uninstall entries, as Settings > Apps shows them. winget merges some (all .NET runtimes become one package).
@@ -135,8 +136,8 @@ function Get-EditorExtensions {
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDLw8LHRPQVp0xB
-# fl65sfdSngUJdiugQnIl+ljH83oK9aCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAd1OEAzL3qVGkq
+# PGuZUT4zpLvhNuItkXqrVGbA2rLszaCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -162,14 +163,14 @@ function Get-EditorExtensions {
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAdNvsr+Fd6
-# 09SKiFaLjczqF76qmOrFcfBv+BrbOCgQKzANBgkqhkiG9w0BAQEFAASCAYCNoC0J
-# TEkkExf5SuyiRPMUVSJ8MN4j2vs25k8FagZtG2NqR0lEQzHfgx+9MQ+BAabayHC6
-# VcTwi6cpX0W1P295hPqRlH4jd4PrIr8Tv+FNiUaJu2soS70NoXM+xrslA756/G8s
-# 6aO+wg5QR30Ij1VHI4lZ+Y5XcOdQ7NaJwHqjI3HzDQfLKZeo/LLCPpotuUJ921bP
-# TVp5Gmzdg1vFeqMxKB/Q5JNfd8l+Zknxz8akK+SHU8V6Cljloj20yB5+aa6SA/vr
-# dNcieb8KGYMPm7YSErSeFT1fa+Aa0NAT3Qd++KpIXSVifj8n07SZTbSzsiGp1EkP
-# RL2s/AMVx+/Dvp/qaOyZg9tzNVzcOsrGaX9YkfNylQdWaIbVCVz4KwHdcriWCAnd
-# qIPMZ1uAHerNpJ9qgCyfeIj2JGaPWcGx58X+QU8TtZiweEm7QTEFOKQp2rw9sqJt
-# rnu1jKxFpwK+Tu8tPcDsEWNecI945Nhl+Bqxdv2AOTw5sxqjvdJMOtSb904=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBV64hJJ+t1
+# vU19HDnIVYO/oy2FDQwHM7ay1GEevAffrDANBgkqhkiG9w0BAQEFAASCAYB6JFsw
+# hnFwfwQ38rAOMRUidIyc6faoHU0XacnNnkADe+8d3wd2JLL1EQ6v+FFzvL0atzN1
+# omnE72vzsqir8ElTAzQSm920ZulKOGhLDY6ZbirTrHAJeMuzrordR8vaefjmEuUo
+# stgqXGR4eJaVaHtTpOSIlO1E5ah0sYftAcaZ05WYU4xAmp3HK6XuSzOcMPfo8LOd
+# X49cDjqnQnR7aLIIlxZj16md+3AKW7HpaXG8efhcnn4B/g2+fj3CdJZg1e3MAFIn
+# h8UxYEiuMpB+qO5R6JYGCsiJKwRr/6dnutUJsFQrBtmn2rpuQsWuvBFGUQALgsg0
+# It9RfksMRpP3vrQsdWC9tqPp4XACI9pyrfGR4c/8A+zNu2HdXeUUpGKTlUPzc6i7
+# s1q4i8KrMPvHG2a4OVN0F/lsamVOj9GKKXJfguKNA96aU8kdXp2HQIwxIqtF7UZE
+# EvogxwY7CvEr2IbbxQLxh43FurdevrV2OcLDVb6P5all0bUfwSgLVlxI0Bs=
 # SIG # End signature block
