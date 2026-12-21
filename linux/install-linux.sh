@@ -44,7 +44,7 @@ if [ ! -f "$ETC/smtp2go.key" ] && [ -n "$KEY" ]; then
     (umask 077; printf %s "$KEY" > "$ETC/smtp2go.key")
     echo "stored the given client key"
 elif [ ! -f "$ETC/smtp2go.key" ]; then
-    key=$(smtp2go api_keys/add "{\"description\": \"inv-$(hostname)\", \"endpoints\": [\"/email/send\"]}" |
+    key=$(smtp2go api_keys/add "{\"description\": \"inv-$(hostname)\", \"endpoints\": [\"/email/send\"], \"custom_ratelimit\": true, \"custom_ratelimit_value\": 10, \"custom_ratelimit_period\": \"1 day\"}" |
           python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; print((d[0] if isinstance(d, list) else d)["api_key"])')
     (umask 077; printf %s "$key" > "$ETC/smtp2go.key")
     echo "created SMTP2GO key inv-$(hostname)"

@@ -87,7 +87,8 @@ if (Test-Path "$dir\smtp2go.key") {
 } elseif (-not $env:SMTP2GO_ADMIN_KEY) {
     Write-Warning 'No -ClientKey or $env:SMTP2GO_ADMIN_KEY: installing without a mail key, reports will not be sent. Re-run with a key to add it.'
 } else {
-    $r = Invoke-Smtp2go 'api_keys/add' @{ description = "inv-$env:COMPUTERNAME"; endpoints = @('/email/send') }
+    $r = Invoke-Smtp2go 'api_keys/add' @{ description = "inv-$env:COMPUTERNAME"; endpoints = @('/email/send')
+        custom_ratelimit = $true; custom_ratelimit_value = 10; custom_ratelimit_period = '1 day' }
     $key = @($r.data)[0].api_key
     if (-not $key) { throw "SMTP2GO did not return a key: $($r | ConvertTo-Json -Depth 4)" }
     Set-Content "$dir\smtp2go.key" $key -NoNewline
@@ -129,8 +130,8 @@ Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.Machin
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAEmpgZ1BjYA5B9
-# Gf+q9EyAR9fwTVYTwZK4N5eVNPyTraCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBLgtWNkauPIzAP
+# hYkNPyY7JwbTb98e3OOuZ64QSfwPSqCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -156,14 +157,14 @@ Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.Machin
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDJryJVyiC9
-# q9bdlMsszooYnG2iqNgZ4XTPMXXG0wDWfDANBgkqhkiG9w0BAQEFAASCAYCAq2M4
-# fZRIgbrQ7hiMwOg4mvKURRsY1Jh66lqMHImEsWL/NtU9oyNtmPwUNwZ0vRa02S2U
-# S4ZQma4zlEn1bdjIGiiDjo+u/ryfH5faGrVp82rkW2L45eDUr+U7Qfnre/osL08p
-# 0WdeXRNjkocciubWcL4MIvDML1KppLTVBC1u4YtTDsx+LBqtxVsLmCpRZfHo8aw6
-# x65L3UYrLTiELNXT6tODY+NDLsGAdIc5CWWSUqE6i57km44FXcN277HLgCzc31of
-# IHzTGJvkKj2Sh6LrqYEiQbx3KT12Ql3ak1kpE056g+CXFALPTKCs19avXJAiRSP4
-# gn4l6rLhsehk/taZSzudKEMqm7xGqnaXdGIq831H8Prydm6oganxKMTrG9mmaxex
-# K5oZW5JMHVOaqEDM8SDrzz1UqW3cjez4Wq8BrQL2DFTICn6ZVxAAeeEAGyZv+75Q
-# OTQ3NuXnqZugrEhC6StttC/HW+QjBSEGedIVrUvqdmUb4/5cn/3YvLPEwqY=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBcrxBrYZ46
+# ciDk9VZj2IvidIJ8+mcSAGp2kC7YmVKe0DANBgkqhkiG9w0BAQEFAASCAYAYiDLl
+# Z7pOTSYkP0ZGvR3hxUDKPgiEPrhed+dcTbUNGQct+uxEMwSqgvviIGSPnXWzk3i5
+# /A3wYltQzR/9H+4e7yT+CDm6Sh0zBTiQoQFn/lZSIaUn6JSHWq5oJixuEXEoCcY+
+# rYcXQ5ePiHFujTmjt35IpeEOKyv8nqKujRkBUpyS5D1u1GzbSyDmYhD2xrTjwu9o
+# N2PKPYEl3wfF37QF4xyGPxQehWs3OW4EpEL9UlwlAWadkdSG5eF+Rmkr9Gd2y12E
+# XYGAXtDoZZjEErjd2fp348mpQ5xYn5HyeeC1xU7LHzqlOpcpsv2+3B8NIZkZclpF
+# 4DD850dIe0jeetUHi1eIP4hl3ik1/g8nRj9FFnj5Ah1b766+urXaGhY65z1q0ibf
+# nRl/jC56nxShdCtmcI0Z8jyr7E5nd5LSleIwG9IK8bFNY6DCwTJqvuM2851RTBfT
+# OUsytLIza9kTz/CaYTfqTjzcO7ABe+a5FYsg0ZWR29eCxoUqiTEBR2FDof8=
 # SIG # End signature block
