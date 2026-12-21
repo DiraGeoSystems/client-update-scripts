@@ -30,7 +30,9 @@ function Get-MyPackages { Get-WinGetPackage -Source winget | Where-Object { $_.I
 if ($machine) {
     foreach ($p in Get-MyPackages | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' }) {
         try {
-            $r = Update-WinGetPackage -Id $p.Id -Source winget -MatchOption Equals -Mode Silent
+            # -Scope User: per-user installers only. An app whose installer needs admin rights is not attempted
+            # (that would pop up UAC prompts in the background) and ends up in the toast instead.
+            $r = Update-WinGetPackage -Id $p.Id -Source winget -MatchOption Equals -Mode Silent -Scope User
             if ($r.Status -ne 'Ok') { throw "$($r.Status) (installer exit $($r.InstallerErrorCode))" }
             "upgraded $($p.Name) $($p.InstalledVersion)"
         } catch {
@@ -109,8 +111,8 @@ Stop-Transcript | Out-Null
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBadqI47ajRIsHt
-# FViSF5DD+iGYiDaVzAEH68cAkymb1KCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDjKkMyLHZ2yX3U
+# 5DKYveXMQovNqWCq28PTZ3gPSVTIvqCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -136,14 +138,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAd79UYZIyZ
-# 4PVPjL1CPUbFO4CJdWk+RshdzX96cw2hwDANBgkqhkiG9w0BAQEFAASCAYB0L2ou
-# cw0L5Aifau1hI0J2Z5lLe8JN7YSWnY386fL46UCuPodgFiTqidO2vllr/PEbb0Ak
-# Ih/LyBZuW4bI8zPga/ozgpHnpH+5fP7aP66I176OQMUEfVC1MzmpbYeUUIgYS3Aw
-# pDQEdA84thDGaQcmZKSyNZJSPOkqjflLQ6ysTcS0oDoIa1A2mpqvsCYT6MVVPAcX
-# DFZse4ARQzoQ2k4cu8vzQg9Amyde7SX0ngmRAY4H7KYYyY8nFKuePX8A9H/XxZ2V
-# iQPy9Z5lN7r/iXW2H6vpwBp2/kaytQqgLanu9neKQt3y6LOCtm9bTTFdreWLyA47
-# i0pt+goz39LUrAem9iJ0syh4AmaNnfrT8F/nhHXgeAYRiarud7Nzu7lPMTks9Lzf
-# aoGoMfZuII32d2XZrVWuIPR+WeJ8Ujng8msc2qZwOx0XJVmUfJ0m11inxMr/B1Nz
-# 4OjJx+wJHsRCXkcQx7kpDbFeRfcW02rt+5LriFJdpCAlhKPfSzeQZz0Vbd0=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBE63G/FhGU
+# 1E+SYTF4a9ZoM8+WuEvV10U0Wlv8BnGyeDANBgkqhkiG9w0BAQEFAASCAYB5XbCJ
+# W2TrtIVLBGyscUVeX3TDSL0XK/I/6gClTYe99439Z6aWtlc65A8XSF4kWHjDZJrj
+# bBoSwvs5ZN4ErJojUsxaDQnyEmgiJVSTdP9qNsPjfgyS2XLE2T4P02veWUthH/vQ
+# I0/OZ8BUk+x9pILeZjqZiiSyg9Znovz3j6BLutjzd2xfGnLSVG1ZuBbd0O1Vkkjx
+# HuHzPEw6fV6Tbx31doUUvQtLMUewFAv7s3UWVkAo6kETtD5t07uwqGdMaNVt/dil
+# 7rlwByr26zwT+MiumKiTb2bA1Ug3ahwjZz3SBTjQwXpdGlRGstsy0W3qOXt42O3C
+# 92J6+5bpZ7rKmOVpwJFuoN3GLrePvzjZ8FgUUxyJ0YlonjdEmDeHqPnNhRYBBulI
+# ekCSg1K8WT42gTomQvV9GzknzwuIB9Y/PqYjjetjk6zTb8z3H8j/lWPf4Ye3JFML
+# BN5mEKgTsAG30DadVdCZDnKgAzP6RsvRHnWOfocLhrj7hw27FxAj1MMc7XE=
 # SIG # End signature block
