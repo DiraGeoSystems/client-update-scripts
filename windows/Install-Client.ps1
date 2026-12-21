@@ -1,0 +1,158 @@
+#Requires -RunAsAdministrator
+#Requires -PSEdition Desktop
+<#
+.SYNOPSIS
+    Installs (or with -Uninstall removes) the Dira update and inventory tasks on this Windows client.
+.DESCRIPTION
+    Run from a checkout of the signed release repo (client-update-scripts), in an elevated Windows PowerShell 5.1:
+        $env:SMTP2GO_ADMIN_KEY = '<from the password manager>'
+        powershell -ExecutionPolicy Bypass -File .\windows\Install-Client.ps1
+    The admin key is used only to create this client's own key (inv-<hostname>, /email/send only). It is never stored.
+    Safe to re-run: an existing client key is kept.
+#>
+param([switch]$Uninstall)
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Config.ps1"
+$dir = $DiraConfig.InstallDir
+$certs = Join-Path $PSScriptRoot '..\certs'
+$taskPath = (Split-Path $DiraConfig.MachineTask) + '\'
+$protocolKey = 'HKLM:\SOFTWARE\Classes\dira-update'
+
+function Invoke-Smtp2go($path, $body) {
+    if (-not $env:SMTP2GO_ADMIN_KEY) { throw 'Set $env:SMTP2GO_ADMIN_KEY (password manager) first.' }
+    Invoke-RestMethod "https://api.smtp2go.com/v3/$path" -Method Post -ContentType 'application/json' `
+        -Headers @{ 'X-Smtp2go-Api-Key' = $env:SMTP2GO_ADMIN_KEY } -Body ($body | ConvertTo-Json)
+}
+
+if ($Uninstall) {
+    if (Test-Path "$dir\smtp2go.key") {
+        Invoke-Smtp2go 'api_keys/remove' @{ id = (Get-Content "$dir\smtp2go.key" -Raw).Trim() } | Out-Null
+        "revoked SMTP2GO key inv-$env:COMPUTERNAME"
+    }
+    Get-ScheduledTask -TaskPath $taskPath -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
+    Remove-Item $protocolKey -Recurse -ErrorAction SilentlyContinue
+    foreach ($t in Get-Content "$dir\trusted-signers.txt" -ErrorAction SilentlyContinue) {
+        Remove-Item "Cert:\LocalMachine\Root\$t", "Cert:\LocalMachine\TrustedPublisher\$t" -ErrorAction SilentlyContinue
+    }
+    Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+    'uninstalled'
+    return
+}
+
+# Install folder: admins and SYSTEM write, users read. Without this, ProgramData's default ACL lets users create
+# files, and the SYSTEM task would run code they planted. SIDs, because group names are localized.
+New-Item -ItemType Directory $dir -Force | Out-Null
+icacls $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "icacls failed ($LASTEXITCODE)" }
+
+# Trust the signing certificates (main and offline backup) and pin their fingerprints. Their only EKU is code
+# signing, so the Root entry can't be used for TLS or anything else.
+$signers = foreach ($c in 'signing-main.cer', 'signing-backup.cer') {
+    $file = (Resolve-Path "$certs\$c").Path
+    foreach ($store in 'Root', 'TrustedPublisher') { Import-Certificate -FilePath $file -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null }
+    (New-Object Security.Cryptography.X509Certificates.X509Certificate2 $file).Thumbprint
+}
+$signers | Set-Content "$dir\trusted-signers.txt"
+
+foreach ($f in $DiraConfig.Files) {
+    $sig = Get-AuthenticodeSignature "$PSScriptRoot\$f"
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -notin $signers) {
+        throw "$f is not signed by a pinned signer ($($sig.Status)). Install from the release repo, not from it-ops."
+    }
+    Copy-Item "$PSScriptRoot\$f" $dir -Force
+}
+Copy-Item "$certs\inventory.cer" $dir -Force
+
+# The module goes into Windows PowerShell's AllUsers path, where both tasks find it.
+if (-not (Test-Path "$env:ProgramFiles\WindowsPowerShell\Modules\Microsoft.WinGet.Client")) {
+    Install-PackageProvider NuGet -MinimumVersion 2.8.5.201 -Force | Out-Null
+    Install-Module Microsoft.WinGet.Client -Scope AllUsers -Repository PSGallery -Force
+}
+
+if (-not (Test-Path "$dir\smtp2go.key") -and -not $env:SMTP2GO_ADMIN_KEY) {
+    Write-Warning 'No $env:SMTP2GO_ADMIN_KEY: installing without a mail key, reports will not be sent. Re-run with the key to add it.'
+} elseif (-not (Test-Path "$dir\smtp2go.key")) {
+    $r = Invoke-Smtp2go 'api_keys/add' @{ description = "inv-$env:COMPUTERNAME"; endpoints = @('/email/send') }
+    $key = @($r.data)[0].api_key
+    if (-not $key) { throw "SMTP2GO did not return a key: $($r | ConvertTo-Json -Depth 4)" }
+    Set-Content "$dir\smtp2go.key" $key -NoNewline
+    "created SMTP2GO key inv-$env:COMPUTERNAME"
+}
+
+$ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+$psArgs = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File'
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+    -RunOnlyIfNetworkAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+
+Register-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.MachineTask -Leaf) -Force -Settings $settings `
+    -Action (New-ScheduledTaskAction $ps "$psArgs `"$dir\Update-Machine.ps1`"") `
+    -Trigger (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Thursday -At '12:15') `
+    -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) | Out-Null
+
+# Principal = the Users group: runs in every logged-on user's session, also for users who sign in later.
+# conhost --headless keeps a console window from flashing up.
+$logon = New-ScheduledTaskTrigger -AtLogOn
+$logon.Delay = 'PT5M'
+Register-ScheduledTask -TaskPath $taskPath -TaskName 'DiraUpdate-User' -Force -Settings $settings `
+    -Action (New-ScheduledTaskAction "$env:WINDIR\System32\conhost.exe" "--headless $ps $psArgs `"$dir\Update-User.ps1`"") `
+    -Trigger @((New-ScheduledTaskTrigger -Weekly -DaysOfWeek Thursday -At '12:45'), $logon) `
+    -Principal (New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited) | Out-Null
+
+# Let users start the machine task (the toast's "Update now"): read + execute for BUILTIN\Users on that task only.
+$svc = New-Object -ComObject Schedule.Service
+$svc.Connect()
+$task = $svc.GetFolder($taskPath.TrimEnd('\')).GetTask((Split-Path $DiraConfig.MachineTask -Leaf))
+$sd = $task.GetSecurityDescriptor(4)   # DACL only
+if ($sd -notmatch '\(A;;GRGX;;;BU\)') { $task.SetSecurityDescriptor($sd + '(A;;GRGX;;;BU)', 0) }
+
+# dira-update: link opened by the toast button, starts the machine task.
+New-Item "$protocolKey\shell\open\command" -Force | Out-Null
+Set-ItemProperty $protocolKey '(default)' 'URL:Dira update'
+Set-ItemProperty $protocolKey 'URL Protocol' ''
+Set-ItemProperty "$protocolKey\shell\open\command" '(default)' `
+    "`"$env:WINDIR\System32\conhost.exe`" --headless `"$env:WINDIR\System32\schtasks.exe`" /run /tn `"$($DiraConfig.MachineTask)`""
+
+Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.MachineTask -Leaf)
+"installed $($DiraConfig.Version), first machine run started (log: $dir\machine.log)"
+
+# SIG # Begin signature block
+# MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDjvipKtiPtbafZ
+# NCWFyowtyc+80NyCkrvGSFJ0dni8MqCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
+# IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
+# MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
+# YWluKTCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBAMI7C2jQfWaUKryC
+# Q9gKsolfn/fcFJOBZRmSMwZsJqRVfJXtH3/6kiIaQdECOcmHciWfepaPO6+mBrL6
+# 3gCXdqNZnDV9TGHk6dWpd6FtYX0mbBGLUn3wmT5HkHoK/2E4kEHvTR1SXh2kDfFl
+# h/RIWFqCjFYZ2TCTBrx2ztvE4Qg2KdAyWViPXkPi4UnV40gZncLuHLGV4tD26crU
+# wVk2uGQAOLFUSubrI8b+QJyiEPj+Y+ihpXHzWuKoV0WRDKEBu9a5QCC98p+Mrpn8
+# jVUUqaVua9QSJoR7FwjoJf4dmO7M5ncljoUbgFS7xZlYk9Gd6Bw6Vk0hq03CExD4
+# +Yg4Jlrd24atVGXKRrH4ntLtTqmnzbT5e2PTxLgFgCpGItHWBfJHw1yBJu+QypVd
+# u6utodrPXV5tA/mj8o95KKT78BAt2Pl92ZF98yJFUnZ9nWi6BYA8clK7Ci9l/bkW
+# JS99PK8EVia2vTRydEJuWh2kouP1KJiYKY40Ko3WpUe0b/MEZQIDAQABo0YwRDAO
+# BgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwMwHQYDVR0OBBYEFEze
+# 8is/LNkT10dLptl2vZ5lzHVDMA0GCSqGSIb3DQEBCwUAA4IBgQCrx9NSz7bV+mWf
+# EOP5KvJ61hUSKFK1jYrtuXX+ROIk9+GhOEhx/VdUsiyRFoqMapeTUINs61BIcSBk
+# Ak6I8XR34mjsnyFrRSVNTC5e8/WzoUh3dXqtx/2JdWONtkbjUXNkIJ5jEkJ0izkT
+# G5MHwvzub5sQ01XJ1MD3OFUP1AsPVP2zufyAoq4pfbOgDJhKHU0Ri36ieaePQfci
+# SmKL03/r+LS5z4o6q+TCjPJ3glvLT4KJIA1MGn2rV7kjxcUHWlDdexXDKr6NtnKL
+# YqxMHm0u/5TacRsvJkNH92OxuRz7DP9xmL/MAEWaWPBiV8pNGpiS9U2uEzk2Oacw
+# pDy2HvRielbe9oTOb67VR7fhJ8aeCPUKeZ2y4ZV8euiRcnUqU93QaVPD6FTx28uY
+# n1QQjHvfq7+rADmCtK1dcxJWajbiFTi0/U0jW2cFI662BR4wFvbqOBB47FusoyhY
+# /93IKt4SVDqNGi1MI6TPjnpY9hOZ6teuLkm2GJ05jNJCZ2C+pbwxggJyMIICbgIB
+# ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
+# KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
+# AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBAjPCIr98b
+# 6t9Gz5fEZkcb4Gc2c9EJFppGSFM2ENKrrTANBgkqhkiG9w0BAQEFAASCAYCn9Qi1
+# 1JzEW2KyvouCb5KNCmyewpY54/iSnh3m9NBt+W7ixvOJ+wfiSriSEp9V4MrurjLx
+# U+rzunYxIeuuKuszBG2iy/E9T82ShVGkF+WC0uh1ZFzyu78dPOgJTHSjTKuH9FnV
+# F1pPOVBy94zMtfaLlypAFeHoaH2lET/x4+jTLqBPMudhp2IqaRgxMXu9wexmtOJ+
+# GTjGcljK3Ack1kC2GvA+751ZouaYY/toUQUyejxe9+f7FSelcRM9U5uKawNC65da
+# 9SnKPs7cQmMPR9Xtv8Im0phWpocjvtj8YAA9o1O57H9eKHml4msKkT8NnIdVswRZ
+# F5vwH0e08tUn5ou7k9GN2Ix/tV+6IGW5ICerQQ3Ul580R/RsGFU52Hsv1idhqJYi
+# f4nWZ+8kvgk0XslcnplO4m4DISXgEeM03Ex/iPHlRbtCbvyRmzfZ3DM5iKdRRYLg
+# aCYtGla3F/+PaJ6gpnpRmLNgkqtlxqKErqgmSwUO2hN3+4vJalLQWH6Ppkg=
+# SIG # End signature block

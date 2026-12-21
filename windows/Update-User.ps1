@@ -1,0 +1,148 @@
+# Task DiraUpdate-User, runs in every logged-on user's session in Windows PowerShell 5.1 (needed for toasts with buttons).
+# 1. winget upgrade of this user's own apps (the ones the SYSTEM task can't see), scoop update if scoop is installed.
+# 2. Report = machine-state.json + this user's apps, CMS-encrypted, sent through SMTP2GO.
+# 3. Toast listing only what the user can act on: failed upgrades and apps whose version winget can't read.
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Config.ps1"
+$dir = $DiraConfig.InstallDir
+$local = "$env:LOCALAPPDATA\DiraInventory"
+New-Item -ItemType Directory $local -Force | Out-Null
+$stamp = "$local\last-run.txt"
+$machineFile = "$dir\machine-state.json"
+
+# Runs weekly and at logon. Skip unless the last run is 6+ days old or the SYSTEM task ran since, so every machine run
+# is followed by one report.
+if ((Test-Path $stamp) -and ((Get-Date) - (Get-Item $stamp).LastWriteTime).TotalDays -lt 6 -and
+    -not ((Test-Path $machineFile) -and (Get-Item $machineFile).LastWriteTime -gt (Get-Item $stamp).LastWriteTime)) { return }
+
+Start-Transcript "$local\user.log" -Force | Out-Null
+Import-Module Microsoft.WinGet.Client
+
+$machine = if (Test-Path $machineFile) { Get-Content $machineFile -Raw | ConvertFrom-Json }
+$machineIds = @($machine.packages | ForEach-Object { $_.id })
+$failures = @()
+
+function Get-MyPackages { Get-WinGetPackage | Where-Object { $_.Id -notin $machineIds } }
+
+# Without machine-state.json we can't tell machine apps from user apps, and upgrading a machine app here would ask
+# for admin rights. So only report until the SYSTEM task has run once.
+if ($machine) {
+    foreach ($p in Get-MyPackages | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' }) {
+        try {
+            $r = Update-WinGetPackage -Id $p.Id -Source winget -MatchOption Equals -Mode Silent
+            if ($r.Status -ne 'Ok') { throw "$($r.Status) (installer exit $($r.InstallerErrorCode))" }
+            "upgraded $($p.Name) $($p.InstalledVersion)"
+        } catch {
+            $failures += [ordered]@{ name = $p.Name; id = $p.Id; version = $p.InstalledVersion; error = "$_" }
+        }
+    }
+}
+
+$scoop = $null
+if (Get-Command scoop -ErrorAction SilentlyContinue) {
+    try {
+        scoop update *>&1 | Out-Host
+        scoop update * *>&1 | Out-Host
+        $scoop = @((scoop export | Out-String | ConvertFrom-Json).apps | ForEach-Object {
+            [ordered]@{ name = $_.Name; version = $_.Version; source = $_.Source } })
+    } catch { $failures += [ordered]@{ name = 'Scoop apps'; id = 'scoop'; error = "$_" } }
+}
+
+$mine = @(Get-MyPackages)
+$report = [ordered]@{
+    schema        = 1
+    host          = $env:COMPUTERNAME
+    userName      = $env:USERNAME
+    scriptVersion = $DiraConfig.Version
+    sent          = (Get-Date).ToString('o')
+    machine       = $machine
+    userPart      = [ordered]@{
+        packages = @($mine | ForEach-Object {
+            [ordered]@{ name = $_.Name; id = $_.Id; version = $_.InstalledVersion; source = $_.Source
+                        available = $(if ($_.IsUpdateAvailable) { $_.AvailableVersions[0] }) } })
+        failures = $failures
+        scoop    = $scoop
+    }
+}
+
+$cms = Protect-CmsMessage -To "$dir\inventory.cer" -Content ($report | ConvertTo-Json -Depth 8 -Compress)
+# Subject and file name carry no host or user name: SMTP2GO only sees ciphertext and the sender.
+$mail = @{
+    sender      = $DiraConfig.Sender
+    to          = @($DiraConfig.Recipient)
+    subject     = 'Dira inventory report'
+    text_body   = 'Encrypted inventory report attached.'
+    attachments = @(@{ filename = 'report.cms'; mimetype = 'application/octet-stream'
+                       fileblob = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($cms)) })
+}
+$r = Invoke-RestMethod 'https://api.smtp2go.com/v3/email/send' -Method Post -ContentType 'application/json' `
+    -Headers @{ 'X-Smtp2go-Api-Key' = (Get-Content "$dir\smtp2go.key" -Raw).Trim() } -Body ($mail | ConvertTo-Json -Depth 4)
+if ($r.data.failed -ne 0) { throw "SMTP2GO send failed: $($r.data.failures -join '; ')" }
+Set-Content $stamp (Get-Date).ToString('o')
+
+# Toast: failed upgrades (machine and user) and winget apps with unknown version. Everything else stays in the report.
+$failed = @(@($machine.failures) + $failures | Where-Object { $_ } | ForEach-Object { $_.name })
+$unknown = @(@($machine.packages) + @($report.userPart.packages) |
+    Where-Object { $_ -and $_.source -eq 'winget' -and $_.version -eq 'Unknown' } | ForEach-Object { $_.name })
+
+function Format-Names($names) {
+    $shown = ($names | Select-Object -First 5) -join ', '
+    if ($names.Count -gt 5) { "$shown and $($names.Count - 5) more" } else { $shown }
+}
+
+$lines = @()
+if ($failed) { $lines += "Could not be updated automatically: $(Format-Names $failed). Close them and click Update now." }
+if ($unknown) { $lines += "Please check for updates by hand: $(Format-Names $unknown)." }
+if ($lines) {
+    [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+    [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+    $texts = ($lines | ForEach-Object { "<text>$([Security.SecurityElement]::Escape($_))</text>" }) -join ''
+    $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $xml.LoadXml("<toast duration=`"long`"><visual><binding template=`"ToastGeneric`"><text>Some apps need attention</text>$texts</binding></visual>" +
+        "<actions><action content=`"Update now`" activationType=`"protocol`" arguments=`"dira-update:`"/></actions></toast>")
+    $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+}
+Stop-Transcript | Out-Null
+
+# SIG # Begin signature block
+# MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
+# BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAz5877Hp9TFowk
+# N+268cmUA0DjWG5uQz+wmVSISlnmIqCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
+# IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
+# MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
+# YWluKTCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBAMI7C2jQfWaUKryC
+# Q9gKsolfn/fcFJOBZRmSMwZsJqRVfJXtH3/6kiIaQdECOcmHciWfepaPO6+mBrL6
+# 3gCXdqNZnDV9TGHk6dWpd6FtYX0mbBGLUn3wmT5HkHoK/2E4kEHvTR1SXh2kDfFl
+# h/RIWFqCjFYZ2TCTBrx2ztvE4Qg2KdAyWViPXkPi4UnV40gZncLuHLGV4tD26crU
+# wVk2uGQAOLFUSubrI8b+QJyiEPj+Y+ihpXHzWuKoV0WRDKEBu9a5QCC98p+Mrpn8
+# jVUUqaVua9QSJoR7FwjoJf4dmO7M5ncljoUbgFS7xZlYk9Gd6Bw6Vk0hq03CExD4
+# +Yg4Jlrd24atVGXKRrH4ntLtTqmnzbT5e2PTxLgFgCpGItHWBfJHw1yBJu+QypVd
+# u6utodrPXV5tA/mj8o95KKT78BAt2Pl92ZF98yJFUnZ9nWi6BYA8clK7Ci9l/bkW
+# JS99PK8EVia2vTRydEJuWh2kouP1KJiYKY40Ko3WpUe0b/MEZQIDAQABo0YwRDAO
+# BgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwMwHQYDVR0OBBYEFEze
+# 8is/LNkT10dLptl2vZ5lzHVDMA0GCSqGSIb3DQEBCwUAA4IBgQCrx9NSz7bV+mWf
+# EOP5KvJ61hUSKFK1jYrtuXX+ROIk9+GhOEhx/VdUsiyRFoqMapeTUINs61BIcSBk
+# Ak6I8XR34mjsnyFrRSVNTC5e8/WzoUh3dXqtx/2JdWONtkbjUXNkIJ5jEkJ0izkT
+# G5MHwvzub5sQ01XJ1MD3OFUP1AsPVP2zufyAoq4pfbOgDJhKHU0Ri36ieaePQfci
+# SmKL03/r+LS5z4o6q+TCjPJ3glvLT4KJIA1MGn2rV7kjxcUHWlDdexXDKr6NtnKL
+# YqxMHm0u/5TacRsvJkNH92OxuRz7DP9xmL/MAEWaWPBiV8pNGpiS9U2uEzk2Oacw
+# pDy2HvRielbe9oTOb67VR7fhJ8aeCPUKeZ2y4ZV8euiRcnUqU93QaVPD6FTx28uY
+# n1QQjHvfq7+rADmCtK1dcxJWajbiFTi0/U0jW2cFI662BR4wFvbqOBB47FusoyhY
+# /93IKt4SVDqNGi1MI6TPjnpY9hOZ6teuLkm2GJ05jNJCZ2C+pbwxggJyMIICbgIB
+# ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
+# KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
+# AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCDZY3dRI9bA
+# Ja65gBBXkLQ7xdviTldS9ENCifRHaOIt4jANBgkqhkiG9w0BAQEFAASCAYBOIYFY
+# rz4dCvbrZtJyFaD+hUSpCwW5G0XPS5wtUHqS8K9xWs6pEV6unwS8EAyzNzZHkhkZ
+# +nptmwKXeZWZh6/LQtTDKsgKJgiaJnsVQ5j5Ir6P8ir4G9JcTfhKUWX45j4+zuFS
+# aruKDvhmXTfZPY+FpXw8CdDC2ihyHgGVJP8pzAjOfN/TIhRYWubwO5LU86IhXGVr
+# dJecxGGeoIZOy4WpmCgEn13IV54BBj0WabF4MkjaOrIZ66edmPGDWicZ3cxWlan/
+# B4EQ+nki7zEOukByJbVtGGcFBbnYwT5FO3QSEqmzeXd+cMceVxdiQLrIvFTuigjZ
+# qRnkcSjbaksl/lo3/aI10UUQRtAVyxwP/HnvHvPPcqdsA/QZ5DoPYgNGhrSSz7Si
+# GGEw5oB9e6SgztN+afzLLacJi9NnmhkFkdB3nljx16aYRie1lzvd+hb+1mpfonxa
+# k0X+fnTbD2SP3WUT4Wpj2AngM3N/m2KoxOsR5I7y/9rVgbNQfVVyYCpcF/o=
+# SIG # End signature block

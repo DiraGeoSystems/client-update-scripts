@@ -1,0 +1,8 @@
+[Unit]
+Description=Dira inventory report
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/dira-inventory/inventory.py
