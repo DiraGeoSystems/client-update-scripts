@@ -21,13 +21,23 @@ Import-Module Microsoft.WinGet.Client
 # -Encoding UTF8: PowerShell 7 writes it without BOM, which 5.1 would otherwise read as ANSI.
 $machine = if (Test-Path $machineFile) { Get-Content $machineFile -Raw -Encoding UTF8 | ConvertFrom-Json }
 $machineIds = @($machine.packages | ForEach-Object { $_.id })
+$machineNames = @($machine.packages | ForEach-Object { $_.name })
 $failures = @()
 
-function Get-MyPackages { Get-WinGetPackage -Source winget | Where-Object { $_.Id -notin $machineIds } }
+# Machine apps are matched by ID and by name: SYSTEM sometimes lists a machine-wide app only by its raw uninstall ID
+# (ARP\Machine\...) where the user's winget links it to a package (seen with Duplicati). Upgrading it here would ask
+# for admin rights.
+$all = @(Get-WinGetPackage -Source winget)
+function Get-MyPackages { $all | Where-Object { $_.Id -notin $machineIds -and $_.Name -notin $machineNames } }
 
 # Without machine-state.json we can't tell machine apps from user apps, and upgrading a machine app here would ask
 # for admin rights. So only report until the SYSTEM task has run once.
 if ($machine) {
+    # Machine-wide apps SYSTEM didn't recognize: nobody upgrades them, so report them instead of dropping them.
+    foreach ($p in $all | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' -and $_.Id -notin $machineIds -and $_.Name -in $machineNames }) {
+        $failures += [ordered]@{ name = $p.Name; id = $p.Id; version = $p.InstalledVersion
+                                 error = 'machine-wide app the SYSTEM task did not recognize: update by hand' }
+    }
     foreach ($p in Get-MyPackages | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' }) {
         try {
             # -Scope User: per-user installers only. An app whose installer needs admin rights is not attempted
@@ -51,6 +61,7 @@ if (Get-Command scoop -ErrorAction SilentlyContinue) {
     } catch { $failures += [ordered]@{ name = 'Scoop apps'; id = 'scoop'; error = "$_" } }
 }
 
+$all = @(Get-WinGetPackage -Source winget)   # again, so the report shows versions after the upgrades
 $mine = @(Get-MyPackages)
 $report = [ordered]@{
     schema        = 1
@@ -111,8 +122,8 @@ Stop-Transcript | Out-Null
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDjKkMyLHZ2yX3U
-# 5DKYveXMQovNqWCq28PTZ3gPSVTIvqCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAnwl3uaxtXVzk/
+# 5K9K4BcXDxa0wS+llut13Y+rGfS19qCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -138,14 +149,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBE63G/FhGU
-# 1E+SYTF4a9ZoM8+WuEvV10U0Wlv8BnGyeDANBgkqhkiG9w0BAQEFAASCAYB5XbCJ
-# W2TrtIVLBGyscUVeX3TDSL0XK/I/6gClTYe99439Z6aWtlc65A8XSF4kWHjDZJrj
-# bBoSwvs5ZN4ErJojUsxaDQnyEmgiJVSTdP9qNsPjfgyS2XLE2T4P02veWUthH/vQ
-# I0/OZ8BUk+x9pILeZjqZiiSyg9Znovz3j6BLutjzd2xfGnLSVG1ZuBbd0O1Vkkjx
-# HuHzPEw6fV6Tbx31doUUvQtLMUewFAv7s3UWVkAo6kETtD5t07uwqGdMaNVt/dil
-# 7rlwByr26zwT+MiumKiTb2bA1Ug3ahwjZz3SBTjQwXpdGlRGstsy0W3qOXt42O3C
-# 92J6+5bpZ7rKmOVpwJFuoN3GLrePvzjZ8FgUUxyJ0YlonjdEmDeHqPnNhRYBBulI
-# ekCSg1K8WT42gTomQvV9GzknzwuIB9Y/PqYjjetjk6zTb8z3H8j/lWPf4Ye3JFML
-# BN5mEKgTsAG30DadVdCZDnKgAzP6RsvRHnWOfocLhrj7hw27FxAj1MMc7XE=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAF0WKakgEx
+# 1Ad0MayFVSOESdgivs0+xGWU1S6L16VRUTANBgkqhkiG9w0BAQEFAASCAYAjD1/7
+# dGSoWYx5YyiYZ6oFFLF5MleEUUR0Et2I8E/GjlYXMN6fXAmkJyXMtfVpSjQ+SDuH
+# bXYl70j5SIZFRm09zxQAgYmsQ+FRUk7f/UeZ8bKPshg00EDNgxxkJPCX0T6NG/5H
+# dzJSQLahxfL6J9l29w4Y+Q9kTyII18+lFBxrNtuMOYIBMWIoTPAaQ11k9lFWBNT8
+# VypMZeRS4SICJ4qFL7Eu+wHHmDJsCU1Q294g7VcD5GBkfMtkkTMnaOCs4sBQFjOV
+# DSPoMEpPITSm+ku99HHJvg4+dxhxEhKSrzzMbChMgDA1zmna2Gpf5+1S1qvggWR5
+# 5RNjgTXAqeMH/0wxg6zdjlTMmMST5DjBAsmeRXMZ7rGNzq0quiiG+MDk0T4v9V+5
+# vX2zIZLKrnwYlfsVCzAC9s9ChUkTH8J10t6hoFQzryscPj5UdoSlijp+Fz2Obp9P
+# hYnNrfjatzW/JAPlv15LnUqtWu9AX0CrSxmGus/udYmGUxAFHlWVRGlM+KU=
 # SIG # End signature block
