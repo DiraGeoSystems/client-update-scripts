@@ -1,5 +1,6 @@
 # Task DiraUpdate-User, runs in every logged-on user's session in Windows PowerShell 5.1.
-# 1. winget upgrade of this user's own apps (the ones the SYSTEM task can't see), scoop update if scoop is installed.
+# 1. winget upgrade of this user's own apps (the ones the SYSTEM task can't see), scoop update if scoop is installed,
+#    uv tools, pipx apps and the user's conda base.
 # 2. Report = machine-state.json + this user's apps, Python/npm packages and browser/editor extensions (Inventory.ps1),
 #    CMS-encrypted, sent through SMTP2GO.
 # 3. Window (on top until closed) listing only what the user can act on: failed upgrades and apps whose version winget
@@ -62,6 +63,24 @@ if (Get-Command scoop -ErrorAction SilentlyContinue) {
         $scoop = @((scoop export | Out-String | ConvertFrom-Json).apps | ForEach-Object {
             [ordered]@{ name = $_.Name; version = $_.Version; source = $_.Source } })
     } catch { $failures += [ordered]@{ name = 'Scoop apps'; id = 'scoop'; error = "$_" } }
+}
+
+# Python tools of this user: uv tools, pipx apps and the conda base of a Miniforge/Miniconda/Anaconda in the profile.
+# Named conda envs and ArcGIS Pro's envs are never touched: projects and ArcGIS pin their versions.
+function Invoke-Upgrade($Name, $Exe, [string[]]$Arguments) {
+    # Continue: in 5.1 a native tool's stderr (progress output) would otherwise throw under Stop.
+    $ErrorActionPreference = 'Continue'
+    $out = @(& $Exe @Arguments 2>&1 | ForEach-Object {
+        if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } } | Where-Object { $_ })
+    $out | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        $script:failures += [ordered]@{ name = $Name; id = $Name; error = "exit $LASTEXITCODE`: $($out | Select-Object -Last 1)" }
+    }
+}
+if (Get-Command uv -ErrorAction SilentlyContinue) { Invoke-Upgrade 'uv tools' uv 'tool', 'upgrade', '--all' }
+if (Get-Command pipx -ErrorAction SilentlyContinue) { Invoke-Upgrade 'pipx apps' pipx 'upgrade-all' }
+foreach ($c in 'miniforge3', 'miniconda3', 'anaconda3' | ForEach-Object { "$env:USERPROFILE\$_\Scripts\conda.exe" } | Where-Object { Test-Path $_ }) {
+    Invoke-Upgrade "conda base ($(Split-Path (Split-Path $c) -Leaf))" $c 'update', '-n', 'base', '--all', '-y', '-q'
 }
 
 $all = @(Get-WinGetPackage -Source winget)   # again, so the report shows versions after the upgrades
@@ -156,8 +175,8 @@ Stop-Transcript | Out-Null
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDTT+14X8nUzpQB
-# 2IiPDOn4GeTVnvOeb+gXvXx8Qs0uq6CCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBrRXFeCcWxfNNA
+# nYDDE1oZkvqfuBLLp5Ay8+AsAwulVaCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -183,14 +202,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCALUecjhDsv
-# G3qCPJF80p+3AbTYueU+Qjyuro31iQ0MRjANBgkqhkiG9w0BAQEFAASCAYBlSgtL
-# 7PiXyvjwRofoVFjfKVrerYCiXsd5ezEJ/6NP5xH5U8ez5PJosN3nBdnzj9RmxgfI
-# oIu1SL+IUzS/Qv2sYOKcFw9e9ai4+uW5e6k7sLPqSCHbE0kc+YmUOEOx3fZzQmX+
-# qwuT3L2LtNUtBex3A8GizpxN/TWQF73mUO+mb8lGerc2XkP7zj73GiwwRexEGwZN
-# Dhhfv23CTAHA6/kwyz2a7mI6Fys0obLi/jVz8uygqNievt0ewD30UpY/oIllfukC
-# b5N9mWSGhW0AmxeARFCuMxl3gZadb0eQLa9XNCh0DCL6PoBfW+UdxXWduyQ/dOtv
-# 1xGhqcs6biZGqODBetQQi+kmmnx1JyxhZHd8xT88hg3UfRlKtmu4cPYEW6vJiJYR
-# OGYob5U9WTgta6J2uuRpdrm2dIuFI+mZoc4D8JqJQ67heXciHVSVkeFPZpPXIHMG
-# DnPm4EmucOAdvEsMLUth9+5IvXpMGIL7BBjZwSXjzSi7PUtvBBO/uFhGMXc=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAouIP/6LXg
+# U7GXgYoVE7zT4LgLleqC5c+ApqGgWts2STANBgkqhkiG9w0BAQEFAASCAYBW2ekK
+# gppeHyrwkl0adJRSTITpGJRdQk+bPxuBfFkP2FZetEw6HDqefPPa8CPftiXBlj6n
+# Z8bgnRL2hyDfztKTrvI0RfPmVQG++eFanoi5Ck/l3OhsE6roTrDHw/MN3BEXi1qo
+# zip5flQfrx0g+A9MbV+aArULKMm8mnIvXfmoJBiuHNQi+/zaWphD40XJuikAPnDw
+# mLN5nHV0CG1brFNFrcwkK0w3Oy2Ds1AfPjVsgAqRQZEyDJJTLnZnEZdAV/y8+fGE
+# dUKLFPzhA+IF41Xs8sjaTbv8VRHRlRaEjnMTVEkT5LiyTmRGr13BQq9S0nCmuBgc
+# qObqBqEB9yG9AZDqQhsizThB9CSbqG0HhQqX5UhSVPdfc5r3eQkDTOEGXy/Ce4gP
+# 6QWh65WZHUjN0hPr1WE/5x3mwYkMq48JMD4nStYiqA9yZgJLW+XXWojQx/fNSFnf
+# 9cP6WnoKM6rHY24rqTYjcVctBLZqY63q7cfDsIqFbciEPTwstuLAMt63O5M=
 # SIG # End signature block
