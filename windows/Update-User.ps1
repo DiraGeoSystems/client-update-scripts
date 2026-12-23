@@ -33,16 +33,17 @@ $failures = @()
 # for admin rights.
 $all = @(Get-WinGetPackage -Source winget)
 function Get-MyPackages { $all | Where-Object { $_.Id -notin $machineIds -and $_.Name -notin $machineNames } }
+function Test-Upgradable($p) { $p.IsUpdateAvailable -and $p.Source -eq 'winget' -and $p.Id -notin $DiraConfig.SelfUpdating }
 
 # Without machine-state.json we can't tell machine apps from user apps, and upgrading a machine app here would ask
 # for admin rights. So only report until the SYSTEM task has run once.
 if ($machine) {
     # Machine-wide apps SYSTEM didn't recognize: nobody upgrades them, so report them instead of dropping them.
-    foreach ($p in $all | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' -and $_.Id -notin $machineIds -and $_.Name -in $machineNames }) {
+    foreach ($p in $all | Where-Object { (Test-Upgradable $_) -and $_.Id -notin $machineIds -and $_.Name -in $machineNames }) {
         $failures += [ordered]@{ name = $p.Name; id = $p.Id; version = $p.InstalledVersion
                                  error = 'machine-wide app the SYSTEM task did not recognize: update by hand' }
     }
-    foreach ($p in Get-MyPackages | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' }) {
+    foreach ($p in Get-MyPackages | Where-Object { Test-Upgradable $_ }) {
         try {
             # -Scope User: per-user installers only. An app whose installer needs admin rights is not attempted
             # (that would pop up UAC prompts in the background) and ends up in the window instead.
@@ -95,7 +96,7 @@ $report = [ordered]@{
     userPart      = [ordered]@{
         packages = @($mine | ForEach-Object {
             [ordered]@{ name = $_.Name; id = $_.Id; version = $_.InstalledVersion; source = $_.Source
-                        available = $(if ($_.IsUpdateAvailable) { $_.AvailableVersions[0] }) } })
+                        available = $(if (Test-Upgradable $_) { $_.AvailableVersions[0] }) } })
         failures = $failures
         scoop    = $scoop
         arp      = Get-Safely 'arp' { Get-ArpEntries 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' }
@@ -175,8 +176,8 @@ Stop-Transcript | Out-Null
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBrRXFeCcWxfNNA
-# nYDDE1oZkvqfuBLLp5Ay8+AsAwulVaCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBEo3fXzL6R7wbz
+# LfPIWhIG5ovfB5ip/57m7mhzxWp5wqCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -202,14 +203,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAouIP/6LXg
-# U7GXgYoVE7zT4LgLleqC5c+ApqGgWts2STANBgkqhkiG9w0BAQEFAASCAYBW2ekK
-# gppeHyrwkl0adJRSTITpGJRdQk+bPxuBfFkP2FZetEw6HDqefPPa8CPftiXBlj6n
-# Z8bgnRL2hyDfztKTrvI0RfPmVQG++eFanoi5Ck/l3OhsE6roTrDHw/MN3BEXi1qo
-# zip5flQfrx0g+A9MbV+aArULKMm8mnIvXfmoJBiuHNQi+/zaWphD40XJuikAPnDw
-# mLN5nHV0CG1brFNFrcwkK0w3Oy2Ds1AfPjVsgAqRQZEyDJJTLnZnEZdAV/y8+fGE
-# dUKLFPzhA+IF41Xs8sjaTbv8VRHRlRaEjnMTVEkT5LiyTmRGr13BQq9S0nCmuBgc
-# qObqBqEB9yG9AZDqQhsizThB9CSbqG0HhQqX5UhSVPdfc5r3eQkDTOEGXy/Ce4gP
-# 6QWh65WZHUjN0hPr1WE/5x3mwYkMq48JMD4nStYiqA9yZgJLW+XXWojQx/fNSFnf
-# 9cP6WnoKM6rHY24rqTYjcVctBLZqY63q7cfDsIqFbciEPTwstuLAMt63O5M=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCltQ+iCXLF
+# AGmEpB/mhcUWeoeW6aftAw1MEkTZ47AjBjANBgkqhkiG9w0BAQEFAASCAYAgJv0O
+# UxRv3bNq7xDjWJAysbpb1zYm8IXk2NFIDJ6qMklFAnbdLFAaFLl/97/qgNEGNXrA
+# YWp8Cm5DLLq1SlhnKJbaJuinF4+JfUQpQ7Q++zTFCsUktyvJNsxH18FHArzKb8vn
+# xWC1yLvSTUE7sznKqdyW4qW+Db88hS0SUAqMM4V7N31wZcEko8w0HXzPM18hBnrp
+# 97I/FAHOjPWduQcdycrFgWItI+ZQn9wGo8q9PtXkstWVfrPwFA6LpiaR+icpkjLV
+# 3sXdC9bkktgWiYtwETvqiAPntwzefND/SBfhP+yNF+/AR6cDktnP3gwDadc6DE0x
+# uUuxWHuLiG+5zmUetpXut0CW3sxOF7OHXv51kvZ7RwDQe4pNKzO1ecMsXL5eAKBh
+# kIrjA532KxxUOxpcDvRK3NaFWEYbHjBhdHm944vBnQIk6ipUDTBCbJBtSNcmujf2
+# G1/O0r5uBbF18wwi9hfsnfE1AFzHjRM4+tZRx4HgHZxFZBaAm2fQ8frNA0Y=
 # SIG # End signature block

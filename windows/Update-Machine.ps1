@@ -96,7 +96,7 @@ Import-Module Microsoft.WinGet.Client
 # msstore source fails as SYSTEM, or where DNS filters block the Store ("An error occurred while connecting to the catalog").
 
 $failures = @()
-foreach ($p in Get-WinGetPackage -Source winget | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' }) {
+foreach ($p in Get-WinGetPackage -Source winget | Where-Object { $_.IsUpdateAvailable -and $_.Source -eq 'winget' -and $_.Id -notin $DiraConfig.SelfUpdating }) {
     try {
         $r = Update-WinGetPackage -Id $p.Id -Source winget -MatchOption Equals -Mode Silent
         if ($r.Status -ne 'Ok') { throw "$($r.Status) (installer exit $($r.InstallerErrorCode))" }
@@ -120,7 +120,7 @@ $state = [ordered]@{
     os            = Get-OsInfo
     packages      = @(Get-WinGetPackage -Source winget | ForEach-Object {
         [ordered]@{ name = $_.Name; id = $_.Id; version = $_.InstalledVersion; source = $_.Source
-                    available = $(if ($_.IsUpdateAvailable) { $_.AvailableVersions[0] }) }
+                    available = $(if ($_.IsUpdateAvailable -and $_.Id -notin $DiraConfig.SelfUpdating) { $_.AvailableVersions[0] }) }
     })
     failures      = $failures
     choco         = $choco
@@ -140,8 +140,8 @@ Stop-Transcript | Out-Null
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAnFNTKFb4OQ9fq
-# KPhMSXOgwhtPX8j+brg4QV2DjU/7wKCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDEBlzZ7BYqA6TY
+# YX+vh1kucAXAUpzuSAK5oCJWrhR606CCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -167,14 +167,14 @@ Stop-Transcript | Out-Null
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAgPHn3okBz
-# owkEkjESEfS+gsASVR8MfX5kE8Q1+uA09jANBgkqhkiG9w0BAQEFAASCAYCqHBts
-# wE1UyBPUz21l/6bd1L0S2ijcyUD/6FTHTxdY/wLa0XPj3sKqGJuemWBv2qlqm4B9
-# qOvwSbeWkKpo5Jq/naneFhoHFIOwkQ/cUCzdmzGDicEOlnqVRab13WM2HzkJ9CgX
-# AAxn41651wd/G7MaqG1YqxRRw0oCsdUyuYn4GAUUDh1Zc/hVd3MK+0YLB0ZANrev
-# 2kOTj++EK/0T+4Qj518Q51L7ieVFWmI2bYYrhmb1cwjGiCuCv7EtkB+SifzgtyvX
-# 4yKIfi8/C3sjd+g2al6nFvpiF9Ok0qe88DMUqqgsDQwn5WjiDaJeSyHV+Br6W0jb
-# xu+TPji6eg4iU0SoC84Gd+H55Xw1M2zkIpLTFjDHgsqVi6bzZmIw8LKHU90z/RsV
-# a10vUoad6zrkjMvSTIB3Z+kAiWhI4gmAj64Yz5EfxOCuBn2M6cgcrJY6kr9NdpaY
-# QbRW6ZmtRZtWxErmdXjGZTeqng4UEJf9MH0BDLXjLXZWHQ1yWKER5Pe7lp4=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCCdhJcozsTh
+# P5AdpZTqEi/tGON5u5EpCt4QJ6A8YvKqvDANBgkqhkiG9w0BAQEFAASCAYCalpTq
+# 1p34QorE3VLysxWxv2dlsRKvsMVIQXeqvSpDK7dIuuFZSB90nOwwKu9PjVhk8fmr
+# XKD27hLs/aPMrc/Sj7xMw4bGjRy7Rvt4XLRyoB/hXGIm16zE9BL3ncQtxRmaES2x
+# n742yUiHg4GoT37DaFlJJbxYUF5xs03ilcH5aipq3pbox4or/ZPowyMs7Ff0UqRi
+# RYB2mTo5Kpi126FwIpZdXJUpoTjUbBNDL5evrg4ST7RHBodKjz6zqWmVbnQwHQXS
+# iLscT5sEZr40gesW3BaLIEWiXbHm1IqY1obvzGvPpsJ8Ygk3MimpUUEjQ/yGJHWZ
+# F3y0E4hLPbn7S7XwOHPBbFhHuNEpmVvrzwVoWMBf3cAts/MCvgPGqtAtMljJwkqd
+# b8PUI4d5CMxRXnhj22vfkEIu2vnIu2NX+6yJ/sv1HFQmkSKINyn+pYFmdEdxbizv
+# /n1JSCO0s8m65xdQoijBC3/Xsjzm7d66qDqvgGHNnKS7pCajvz3UJwEgUrg=
 # SIG # End signature block
