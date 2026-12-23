@@ -6,13 +6,28 @@
 .DESCRIPTION
     Run from a checkout of the signed release repo (client-update-scripts), in an elevated Windows PowerShell 5.1:
         $env:SMTP2GO_ADMIN_KEY = '<from the password manager>'
-        powershell -ExecutionPolicy Bypass -File .\windows\Install-Client.ps1
+        powershell -ExecutionPolicy Bypass -File .\windows\Install-Client.ps1 -ExpectedSigners '<main>,<backup>'
     The admin key is used only to create this client's own key (inv-<hostname>, /email/send only). It is never stored.
     Colleagues instead get a key made in advance (New-ColleagueInstructions.ps1) and pass it with -ClientKey.
-    Safe to re-run: an existing client key is kept.
+    -ExpectedSigners: fingerprints of the two signing certificates, from a channel other than the download (the
+    instruction file). The download's certificates and scripts are only trusted if they match. On a computer that
+    already has the client, the fingerprints pinned there are used. Safe to re-run: an existing client key is kept.
 #>
-param([switch]$Uninstall, [string]$ClientKey)
+param([switch]$Uninstall, [string]$ClientKey, [string]$ExpectedSigners)
 $ErrorActionPreference = 'Stop'
+$pinned = 'C:\ProgramData\DiraInventory\trusted-signers.txt'   # = $DiraConfig.InstallDir, not loaded yet
+$pin = @($(if ($ExpectedSigners) { $ExpectedSigners -split '[,\s]+' } elseif (Test-Path $pinned) { Get-Content $pinned }) |
+    Where-Object { $_ } | ForEach-Object { $_.ToUpper() })
+if ($pin.Count -ne 2) { throw 'Pass -ExpectedSigners with the two signer fingerprints from the instruction file.' }
+# Before the signing certificates are imported, Windows reports their signatures as UnknownError (untrusted root):
+# accept that only together with a pinned signer. A changed file shows HashMismatch. (StatusMessage is localized,
+# so it is not checked.)
+function Test-PinnedSignature($file) {
+    $sig = Get-AuthenticodeSignature $file
+    $sig.Status -in 'Valid', 'UnknownError' -and $sig.SignerCertificate.Thumbprint -in $pin
+}
+# Config.ps1 is code: check it before running it.
+if (-not (Test-PinnedSignature "$PSScriptRoot\Config.ps1")) { throw 'Config.ps1 is not signed by a pinned signer. Stop and tell IT.' }
 . "$PSScriptRoot\Config.ps1"
 $dir = $DiraConfig.InstallDir
 $certs = Join-Path $PSScriptRoot '..\certs'
@@ -48,17 +63,23 @@ if ($LASTEXITCODE -ne 0) { throw "icacls failed ($LASTEXITCODE)" }
 
 # Trust the signing certificates (main and offline backup) and pin their fingerprints. Their only EKU is code
 # signing, so the Root entry can't be used for TLS or anything else.
-$signers = foreach ($c in 'signing-main.cer', 'signing-backup.cer') {
-    $file = (Resolve-Path "$certs\$c").Path
-    foreach ($store in 'Root', 'TrustedPublisher') { Import-Certificate -FilePath $file -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null }
-    (New-Object Security.Cryptography.X509Certificates.X509Certificate2 $file).Thumbprint
+function Get-Thumbprint($file) { (New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Resolve-Path $file).Path).Thumbprint }
+$signerFiles = "$certs\signing-main.cer", "$certs\signing-backup.cer"
+# The downloaded certificates must be exactly the expected ones, before anything is imported.
+if (Compare-Object @($signerFiles | ForEach-Object { Get-Thumbprint $_ }) $pin) {
+    throw 'The signing certificates in the download are not the expected ones. Stop and tell IT.'
 }
-$signers | Set-Content "$dir\trusted-signers.txt"
+if ((Get-Thumbprint "$certs\inventory.cer") -ne $DiraConfig.InventoryCert) {
+    throw 'inventory.cer in the download is not the expected one. Stop and tell IT.'
+}
+foreach ($file in $signerFiles) {
+    foreach ($store in 'Root', 'TrustedPublisher') { Import-Certificate -FilePath (Resolve-Path $file).Path -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null }
+}
+$pin | Set-Content "$dir\trusted-signers.txt"
 
 foreach ($f in $DiraConfig.Files) {
-    $sig = Get-AuthenticodeSignature "$PSScriptRoot\$f"
-    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -notin $signers) {
-        throw "$f is not signed by a pinned signer ($($sig.Status)). Install from the release repo, not from it-ops."
+    if (-not (Test-PinnedSignature "$PSScriptRoot\$f")) {
+        throw "$f is not signed by a pinned signer. Install from the release repo, not from it-ops."
     }
     Copy-Item "$PSScriptRoot\$f" $dir -Force
 }
@@ -130,8 +151,8 @@ Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.Machin
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBLgtWNkauPIzAP
-# hYkNPyY7JwbTb98e3OOuZ64QSfwPSqCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBNFhGezYeD72xW
+# M1IKm2K6iQ14HxD2n83F6EVcmiCdU6CCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -157,14 +178,14 @@ Start-ScheduledTask -TaskPath $taskPath -TaskName (Split-Path $DiraConfig.Machin
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBcrxBrYZ46
-# ciDk9VZj2IvidIJ8+mcSAGp2kC7YmVKe0DANBgkqhkiG9w0BAQEFAASCAYAYiDLl
-# Z7pOTSYkP0ZGvR3hxUDKPgiEPrhed+dcTbUNGQct+uxEMwSqgvviIGSPnXWzk3i5
-# /A3wYltQzR/9H+4e7yT+CDm6Sh0zBTiQoQFn/lZSIaUn6JSHWq5oJixuEXEoCcY+
-# rYcXQ5ePiHFujTmjt35IpeEOKyv8nqKujRkBUpyS5D1u1GzbSyDmYhD2xrTjwu9o
-# N2PKPYEl3wfF37QF4xyGPxQehWs3OW4EpEL9UlwlAWadkdSG5eF+Rmkr9Gd2y12E
-# XYGAXtDoZZjEErjd2fp348mpQ5xYn5HyeeC1xU7LHzqlOpcpsv2+3B8NIZkZclpF
-# 4DD850dIe0jeetUHi1eIP4hl3ik1/g8nRj9FFnj5Ah1b766+urXaGhY65z1q0ibf
-# nRl/jC56nxShdCtmcI0Z8jyr7E5nd5LSleIwG9IK8bFNY6DCwTJqvuM2851RTBfT
-# OUsytLIza9kTz/CaYTfqTjzcO7ABe+a5FYsg0ZWR29eCxoUqiTEBR2FDof8=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAdkvKwlEHS
+# pT/DCpTc7mn1qUxHcSXTb6vCjV3pkRL+pDANBgkqhkiG9w0BAQEFAASCAYCCd9Mt
+# JBeCPcD78BdS1etPvu77bXoPiiN/0ktaV8qNYlabQcsSNykPuPr98etHvCW5yYl7
+# 1LtHrG6wYbB+MmVhiPfLGpwJfOZsAtCirWRANlniWHmVSvEJutyuVU8wvnhgDrKE
+# sGzWnldVy6/dP11wQfDTPto9l0S0l9y/NcWjdu6TwQNaTootb63s1wj3hj0AFJpK
+# LUSZms+fApx+V3hMs/WiHtqGzhASNJFfsY49ZlEJ6pHrPf5PWSodD20oOI5NbPlZ
+# Ryvp5BIbczR8VyzX1//NLRFMxXKahWHwIwqYpFMybRxNeLgLEN6wNev0XXaIseRT
+# ksUaiR7Jqwd+ZjZ/T6/Iq4+mWNs5AajBJvp9JZRzc2txyVN3liCCszUVuwwQ6AyI
+# NZjRRZ9MaHv3rh7NRWIOYGLswAyhvZraLxSzVOiQUxygPK60cxj3fefi3rnvsuWi
+# oK7z0R149E0+MLRtETeWa2S170Zeqw/AriycPegc5LIdHP/JGaETXolnNVg=
 # SIG # End signature block
