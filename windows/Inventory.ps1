@@ -111,7 +111,9 @@ function Get-BrowserExtensions {
     }
     foreach ($prof in Get-ChildItem "$env:APPDATA\Mozilla\Firefox\Profiles" -Directory -ErrorAction SilentlyContinue) {
         $j = Read-Json "$($prof.FullName)\extensions.json"
-        foreach ($a in @($j.addons) | Where-Object { $_.type -eq 'extension' -and $_.location -eq 'app-profile' }) {
+        # Skip add-ons whose file is gone: Firefox only cleans extensions.json when that profile starts again.
+        foreach ($a in @($j.addons) | Where-Object { $_.type -eq 'extension' -and $_.location -eq 'app-profile' -and
+                                                     (-not $_.path -or (Test-Path -LiteralPath $_.path)) }) {
             $perms = @($a.userPermissions.permissions) + @($a.userPermissions.origins)
             New-Extension 'Firefox' $prof.Name $a.id $a.defaultLocale.name $a.version ([bool]$a.active) (Get-PermissionFlags $perms)
         }
@@ -136,8 +138,8 @@ function Get-EditorExtensions {
 # SIG # Begin signature block
 # MIIHSAYJKoZIhvcNAQcCoIIHOTCCBzUCAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAd1OEAzL3qVGkq
-# PGuZUT4zpLvhNuItkXqrVGbA2rLszaCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDfjBN0d/1yVEBh
+# AJFvFIKNHFT46P1JJ2MPA9xsYlCZHaCCBCwwggQoMIICkKADAgECAhBUC+4nkdMq
 # k0XlckUFzDmHMA0GCSqGSIb3DQEBCwUAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50
 # IFVwZGF0ZSBTaWduaW5nIChtYWluKTAeFw0yNjEyMjExMzM5MDdaFw0zNjEyMjEx
 # MzQ5MDVaMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nICht
@@ -163,14 +165,14 @@ function Get-EditorExtensions {
 # ATBAMCwxKjAoBgNVBAMMIURpcmEgQ2xpZW50IFVwZGF0ZSBTaWduaW5nIChtYWlu
 # KQIQVAvuJ5HTKpNF5XJFBcw5hzANBglghkgBZQMEAgEFAKCBhDAYBgorBgEEAYI3
 # AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3AgEEMBwGCisG
-# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCBV64hJJ+t1
-# vU19HDnIVYO/oy2FDQwHM7ay1GEevAffrDANBgkqhkiG9w0BAQEFAASCAYB6JFsw
-# hnFwfwQ38rAOMRUidIyc6faoHU0XacnNnkADe+8d3wd2JLL1EQ6v+FFzvL0atzN1
-# omnE72vzsqir8ElTAzQSm920ZulKOGhLDY6ZbirTrHAJeMuzrordR8vaefjmEuUo
-# stgqXGR4eJaVaHtTpOSIlO1E5ah0sYftAcaZ05WYU4xAmp3HK6XuSzOcMPfo8LOd
-# X49cDjqnQnR7aLIIlxZj16md+3AKW7HpaXG8efhcnn4B/g2+fj3CdJZg1e3MAFIn
-# h8UxYEiuMpB+qO5R6JYGCsiJKwRr/6dnutUJsFQrBtmn2rpuQsWuvBFGUQALgsg0
-# It9RfksMRpP3vrQsdWC9tqPp4XACI9pyrfGR4c/8A+zNu2HdXeUUpGKTlUPzc6i7
-# s1q4i8KrMPvHG2a4OVN0F/lsamVOj9GKKXJfguKNA96aU8kdXp2HQIwxIqtF7UZE
-# EvogxwY7CvEr2IbbxQLxh43FurdevrV2OcLDVb6P5all0bUfwSgLVlxI0Bs=
+# AQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEiBCAUcPfaSo8A
+# mjvSl/uHK902UbwbzQ7ZE1lO1qirD6rbRTANBgkqhkiG9w0BAQEFAASCAYBGbz+E
+# S4hWdq9SR5aee7Bz4Vf2SwYPtUiewz6xqM6uGUgcpUP61jg/LBNSp3X1Gv4XDoGD
+# bJA5quLRKGew5cPRQLPNTM1rCX0RgqO1kc/xTn5kmY8Ijubeywutwsnj3GSRiNqR
+# XTWu13gREdrD5XfEWVsNFsX0RkEouy9zXt7Tp/4QCD+u7CSZYFAxLu+LdT9a836a
+# PWIbYBnxbDEzOB1/ipEOen5IFBrnEROQrQxwchY+l6qeitQI9QWttnpkGgsG3UAJ
+# bjCKcyXgoz35UY+1HwKE+EiyWuQIUZW61J4TQDCvX+W9zyaUGFPSc28CE2bejYrO
+# uaY6t/yOH8LojWBmzfv+n2Vj0xxpXxwvwZZ+P/wsqMQjPUTgR2POkiWy5dN3o/9M
+# XVzJRGgiKVNbKnB6Csb89hdrlvPDuYmHhslGbjC86i3aSZypZa6CF0l2q3lwwMe4
+# 0jHlHBGhbU+t4DXvWGd4pDzdbWcwNV/3beh+M5rJYhkz4IKYSxccYSkihSE=
 # SIG # End signature block
